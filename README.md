@@ -1,10 +1,24 @@
 # Raffle Lab
 
-A usable, local-first interactive serial-entry lottery research simulator. Default blueprint: Stray Kids **SUIATSU**. Also includes NiziU **AWAKE** and JO1 **WHERE DO WE GO**; 195 independently addressable pools in total.
+English · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
+
+An interactive lottery research simulator: choose a pool and submit one simulated entry at a time. **Stray Kids SUIATSU** is the default blueprint; NiziU **AWAKE** and JO1 **WHERE DO WE GO** are also included, with **195 independent pools** in total.
+
+[Open the hosted app](https://raffle-lab-studio.misrandariko.chatgpt.site) · Hosted access follows the site's sharing settings.
+
+## Features
+
+- Chinese, Japanese and English interfaces with a saved language preference. Switching languages changes presentation; canonical pool IDs, settings, seeds and draw histories remain intact.
+- One click per entry, immediate simulated results, win/loss counts, first-win position and independent histories for each event × prize × member/group × venue.
+- Four probability configurations: uniform, per prize, per pool, or estimated from expected entry volume.
+- Six actual draw models, reproducible seeds, snapshot-based replay and Monte Carlo experiments in a worker.
+- Browser-local persistence, validated JSON backup/restore and manual activity imports. No database or application backend is required; records do not sync across browsers or devices.
+
+There is no built-in pity threshold or guaranteed eventual win. The seeded generator supports reproducible research and is not intended for awarding real prizes.
 
 ## Run and test
 
-Requires Node.js 22+ for tests. The production app has no runtime dependencies or build step.
+Use **Node.js 22+** for tests and **Python 3** for the example static server. Production assets have no runtime package dependencies or build step.
 
 ```sh
 npm ci
@@ -12,47 +26,41 @@ npm test
 python3 -m http.server 8080 --directory dist
 ```
 
-Visit http://localhost:8080. Module scripts and the Monte Carlo worker require HTTP(S), not file://. The hosted production uses the static directory in `.openai/hosting.json`.
+Open <http://localhost:8080>. ES modules and the worker require HTTP(S); opening `index.html` as `file://` is insufficient. The GitHub Actions workflow runs `npm ci` and `npm test` on Node.js 22; it does not deploy the app.
 
-## Design choices
+## Probability and model assumptions
 
-Native ES modules, HTML and CSS keep the per-click draw synchronous and offline-capable once loaded. No account, database, paid API, or remote draw endpoint is necessary for individual research sessions. Browser localStorage persists independent pool records; JSON export supports portability. This does not sync across browsers/devices. External font failure falls back to system fonts.
+Estimated entries = sales × eligible-serial ratio × use rate × normalized prize share × normalized pool demand weight within that prize. Estimated base probability is `min(1, seats × fulfillment / estimated entries)`. Zero forecast demand is flagged and yields an estimated probability of zero. Demand shares, usage and eligibility ratios are assumptions, not official measurements.
 
-## Architecture
+| Model | Decision logic |
+| --- | --- |
+| Fixed probability | Each seeded random number is compared with the configured probability. |
+| Winning sequence | Only specified application indices win; base probability does not determine outcomes. |
+| Winning codes | Only unused codes in a synthetic winning set win. Never enter real serial codes. |
+| Finite inventory | Random draws stop winning when the trajectory's cap is reached; filling the cap is not guaranteed. |
+| Time quotas | Random draws use per-slot and total caps. Slots are simulated, not the operator's server clock. |
+| Dynamic probability | Log-odds change by application index, independently of previous losses. |
 
-- `dist/engine.js`: pure deterministic probability calculation and six state transitions, snapshots, replay, efficient Monte Carlo. Default seeds use Web Crypto; explicit seeds are reproducible. This PRNG is for research, not production prize allocation.
-- `dist/suiatsu.js`, `dist/data.js`: official facts and sourced sales snapshots, with explicitly illustrative demand weights and prize shares.
-- `dist/app.js`, `dist/style.css`: accessible responsive Chinese UI, individual application, settings, source evidence, import/export.
-- `dist/worker.js`: batch computation without blocking manual interaction.
-- `tests/`: statistical, structural and integration checks.
+Caps apply to one simulated trajectory, not a population of competing users. Sequence/code models and capped/time-varying models do not have the fixed model's long-run convergence guarantee. Batch code experiments use a synthetic SIM code stream by default, not an estimate of actual winning-code prevalence.
 
-## Probability assumptions
+Changing settings preserves previous snapshots. A restart resets only the selected pool. The same seed reproduces results only when settings and inputs also match; replay uses the settings and inputs stored with every entry.
 
-Estimated applications = sales × eligible serial ratio × use rate × normalized prize share × normalized pool demand weight within prize. Base probability = min(1, seats × fulfillment / estimated applications). Zero expected demand produces an explicit warning and an estimated rate of 0, not an inferred certainty. Alternative modes: global, prize-level, and pool-level fixed rates. All rates are estimates, never claimed official rates.
+## Sources and extension
 
-Demand weights combine member/unit and venue preferences; users can edit each pool independently. Sales are reporting-window reference numbers, not total eligible serial supply. SUIATSU uses the **Nov 23–25, 2026 interim** Billboard tally of 833,268, not a final first-week total.
+Official counts and rules are separated from probability estimates. Event files retain source URLs, publication/update dates, verification dates and evidence status. No runtime scraping is required. The default data reconciles **SUIATSU 53 pools / 14,768 seats**, **AWAKE 52 / 3,670**, and **WHERE DO WE GO 90 / 12,640**.
 
-## Models and limitations
+SUIATSU's sales reference is Billboard Japan's **833,268-copy interim tally for November 23–25, 2026**, not final first-week sales or total eligible serial supply. Its real result mechanisms include instant results, later notification and delivery; JO1's original event used two later announcement rounds. Immediate simulated reveal is an educational adaptation and does not claim to reproduce or uncover any operator's backend.
 
-- Fixed: independent seeded uniform random number compared with p.
-- Sequence: exact predefined winning indices; base probability does not apply.
-- Codes: exact winning synthetic code set; reused codes cannot win again. Do not use real serial codes.
-- Finite: random draws until an upper cap is reached; no forced filling.
-- Time: random draws with total and per-slot caps. Manual slot identifiers and batch slot sizes are simulated time, not a real server clock.
-- Dynamic: logistic drift by application index, not by prior losses. No pity threshold.
+Key sources: [SUIATSU official rules](https://www.sonymusic.co.jp/artist/StrayKids/info/587926), [SUIATSU sales report](https://www.billboard-japan.com/d_news/detail/167820/2), [AWAKE official rules](https://niziu.com/s/n123/news/detail/11605), [JO1 official rules](https://jo1.jp/news/detail/4444).
 
-Inventory caps are local to the simulated trajectory. They are not a shared population inventory model. Sequence and code simulations are deterministic conditional on supplied inputs. Fixed-rate long-run convergence does not apply to caps or time-varying models. In batch code models the default synthetic SIM code stream does not contain winning codes and is not an estimate of real code prevalence.
+To add an event, download an activity JSON template in the app, assign unique activity/pool IDs, update facts, source evidence and model assumptions, then import it. Imported evidence is marked unverified. Unpublished mail dates may be `null`. Unknown user-supplied text is preserved rather than automatically translated.
 
-Settings changes preserve historical snapshots; new entries use current settings. Restart resets only the selected pool. Resetting with the same seed only reproduces results if settings and inputs are also identical. Replay reconstructs the exact historic settings/inputs independently.
+## Source map and verification
 
-## Evidence and extension
+- `dist/engine.js`: probability calculation, state transitions, replay and Monte Carlo.
+- `dist/suiatsu.js`, `dist/data.js`: canonical facts and illustrative demand assumptions.
+- `dist/i18n.js`, `dist/data-i18n.js`: interface and event-data translations.
+- `dist/app.js`, `dist/style.css`: interface and interactions; `dist/worker.js`: batch jobs.
+- `dist/backup.js`: import validation and atomic restoration; `tests/`: engine, data and DOM integration tests.
 
-Official sources, publication dates, source update dates (null when unspecified), verification dates and evidence status are retained in event data and displayed under 数据与来源. Sources are not scraped at runtime. Imported activity JSON is marked unverified. Download an activity template, assign unique activity/pool IDs, supply source evidence and new parameters, then import. Mail prize dates may be null when unpublished.
-
-SUIATSU's real results mix instant, later notice and delivery. JO1's real event announces results after two application rounds. The immediate simulated UI is explicitly an educational adaptation, not a claim about official backend timing or allocation.
-
-## Verification
-
-Engine tests include 200,000 fixed-probability draws, first-click success and 100 consecutive failures, deterministic replay, changed-parameter snapshots, quotas, code deduplication and no implicit pity. Source tests reconcile SUIATSU 53 pools/14,768 seats, NiziU 52/3,670 and JO1 90/12,640.
-
-Browser visual verification was blocked by the environment's preview relay timeout. DOM integration tests supplement the pure engine checks; they do not establish pixel-level mobile rendering.
+Checks cover long-run frequency, first-click success, 100 consecutive failures, independent pool histories, reproducibility, quota limits and invalid imports. DOM tests supplement engine checks; they do not establish pixel-level mobile rendering. Browser visual verification was previously blocked by the environment's preview connection.

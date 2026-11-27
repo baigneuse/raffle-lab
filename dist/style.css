@@ -1464,3 +1464,158 @@ td input {
     grid-column: 1/-1;
   }
 }
+/* Locale control and layouts for longer translated labels. */
+.language-control select {
+  appearance: none;
+  border: 1px solid #e5e2ed;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23878696' viewBox='0 0 12 12'%3E%3Cpath d='m3 5 3 3 3-3'/%3E%3C/svg%3E")
+    no-repeat right 8px center;
+  border-radius: 7px;
+  padding: 7px 25px 7px 10px;
+  color: #6e627b;
+  font-size: 12px;
+  min-width: 90px;
+  cursor: pointer;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+html:lang(ja) body {
+  font-family:
+    "DM Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans SC",
+    sans-serif;
+}
+html:lang(en) .nav-label {
+  letter-spacing: 0.3px;
+}
+html:lang(en) .pool-stat {
+  gap: 10px;
+}
+html:lang(en) .pool-stat > span {
+  max-width: 58%;
+}
+.pool-stat strong {
+  text-align: right;
+}
+.stat label {
+  padding: 0 5px;
+  line-height: 1.45;
+  min-height: 16px;
+}
+.model-badge {
+  text-align: right;
+  max-width: 52%;
+  line-height: 1.45;
+}
+.ticket-caption {
+  gap: 8px;
+}
+.ticket-caption span:last-child {
+  text-align: right;
+}
+.form-field label {
+  line-height: 1.5;
+}
+.analysis-metric label {
+  line-height: 1.5;
+  min-height: 32px;
+}
+.source-meta > span {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .top-actions {
+    gap: 9px;
+  }
+  .topbar .saved {
+    display: none;
+  }
+  .session-tools .seed {
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+  .session-tools button {
+    flex-shrink: 0;
+  }
+  .history .section-heading {
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .history-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+@media (max-width: 620px) {
+  .topbar .breadcrumb > span:not(.mobile-brand),
+  .topbar .breadcrumb > strong {
+    display: none;
+  }
+  .language-control select {
+    min-height: 34px;
+    min-width: 100px;
+    font-size: 13px;
+  }
+  .top-actions {
+    gap: 12px;
+  }
+  .stat label {
+    font-size: 10px;
+    min-height: 29px;
+  }
+  .sim-top {
+    gap: 10px;
+  }
+  .sim-top h2 {
+    font-size: 14px;
+  }
+  .pool-panel .probability-box {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .pool-panel .probability-box p {
+    max-width: 45%;
+  }
+  .pool-panel .probability-box .field-label {
+    max-width: 200px;
+  }
+  .history-footer {
+    gap: 10px;
+  }
+  .history-footer > span {
+    max-width: 68%;
+  }
+  .history-footer .legend {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .analysis-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .analysis-metric strong {
+    font-size: 19px;
+  }
+  .analysis-metric label {
+    min-height: 45px;
+  }
+  .ticket-caption {
+    font-size: 9px;
+    letter-spacing: 1px;
+  }
+  .settings-grid .form-field label {
+    min-height: 36px;
+  }
+  .inline-fields {
+    align-items: stretch;
+  }
+  .inline-fields button {
+    align-self: end;
+  }
+}
