@@ -1,3 +1,4 @@
+import { renderResearchLab } from "./wave-research-ui.js";
 import { probability, randomSeed } from "./engine.js";
 import { createWaveStorage } from "./wave-storage.js";
 import { createWaveClock } from "./wave-clock.js";
@@ -52,7 +53,7 @@ const clockAt = (config, minute) => {
   return Number.isFinite(date.valueOf()) ? date.toISOString().slice(0, 19).replace("T", " ") : "";
 };
 // Persist an explicit data schema, never DOM nodes, workers or UI callbacks.
-const durableKeys = ['version','draft','session','selectedPool','metric','scenario','clickMinutes','clickSeconds','timeMode','binMinutes','experimentOptions','dirty','advancedText','draftSeed','trace','memberView','memberRuleSerial','baselineView','shockView','timeView','entryScenario','playSpeed'];
+const durableKeys = ['version','draft','session','selectedPool','metric','scenario','clickMinutes','clickSeconds','timeMode','binMinutes','experimentOptions','dirty','advancedText','draftSeed','trace','memberView','memberRuleSerial','baselineView','shockView','timeView','entryScenario','playSpeed','researchView'];
 const normalizeEntryGoal = (value, config, count) => value && typeof value === 'object' &&
   Number.isInteger(value.manualStartCount) && value.manualStartCount >= 0 && value.manualStartCount <= count &&
   Number.isInteger(value.tickets) && value.tickets > 0 && value.tickets <= 1000 &&
@@ -479,6 +480,25 @@ export function mountWaveLab(container, context) {
     );
     r.advancedText = null;
     r.dirty = true;
+  }
+  function restoreResearch({config,seed,poolId,entryMinute}) {
+    const normalized=normalizeWaveConfig(config);
+    const known=new Set(event.pools.map(pool=>pool.id));
+    if(normalized.eventId!==event.id || !normalized.pools.every(pool=>known.has(pool.id)) ||
+      !normalized.pools.some(pool=>pool.id===poolId) || !Number.isInteger(entryMinute) ||
+      entryMinute<0 || entryMinute>=normalized.durationMinutes)throw Error('Invalid research entry configuration.');
+    // Build and advance atomically before replacing the current experiment.
+    // This executes the complete existing event engine; clock assignment is never used.
+    const prepared=advanceWaveSeconds(createWave(normalized,seed),entryMinute*60);
+    pauseWorld('research-preset');stopJob();stopMemberExperiment(r);stopTimeExperiment(r);
+    r.session=prepared;r.draft=clone(normalized);r.selectedPool=poolId;r.worldRunner=null;
+    r.clickSeconds=0;r.clickMinutes=0;r.timeMode='0';r.dirty=false;r.advancedText=null;r.draftSeed=null;
+    r.results=null;r.sensitivity=null;r.memberResult=null;r.memberSensitivity=null;r.timeResult=null;r.entryScenario=null;
+    r.traceResult=null;r.traceRarity=null;
+    refreshObservationContext();
+    notify(tr('研究预设已载入；入场前的虚拟応募与名额消耗已实际执行。',
+      'Research preset loaded. All background entries and quota consumption before entry were simulated.',
+      '研究プリセットを読み込み、入場前の仮想応募と枠消費を実行しました。'));
   }
   function applyDraft(allPools = false) {
     pauseWorld('configuration');
@@ -921,8 +941,10 @@ export function mountWaveLab(container, context) {
     if (r.mounted !== container || !container.isConnected) return;
     const main = q(".wave-main");
     if (r.storageLoading || r.storageLoadFailed) { main.innerHTML = ''; return; }
-    main.innerHTML = `${r.error ? `<div class="wave-error" role="alert">${esc(r.error)}</div>` : ""}${configView()}<div class="wave-baseline-host"></div><div class="wave-shock-host"></div><div class="wave-member-config-host"></div>${manualView()}<div class="wave-trace-host"></div><div class="wave-time-host"></div><div class="wave-timeline">${timelineContent()}</div><div class="wave-member-host"></div>${r.session.config.memberWave?.enabled ? `<p class="wave-note">${tr("下方基础对照会排除成员规则与成员行为，仅比较基础 A–D／需求假设。成员轮替及消融请使用上方成员实验区。", "The basic comparisons below exclude member rules and member behavior and isolate the base A–D/demand hypotheses. Use the member section above for rotation and ablations.", "下の基本比較はメンバー規則とメンバー行動を除外し、基本 A〜D・需要仮説のみを比較します。交代・除去実験は上のメンバー実験を使用してください。")}</p>` : ""}${experimentView()}`;
+    main.innerHTML = `${r.error ? `<div class="wave-error" role="alert">${esc(r.error)}</div>` : ""}<div class="wave-research-host"></div>${configView()}<div class="wave-baseline-host"></div><div class="wave-shock-host"></div><div class="wave-member-config-host"></div>${manualView()}<div class="wave-trace-host"></div><div class="wave-time-host"></div><div class="wave-timeline">${timelineContent()}</div><div class="wave-member-host"></div>${r.session.config.memberWave?.enabled ? `<p class="wave-note">${tr("下方基础对照会排除成员规则与成员行为，仅比较基础 A–D／需求假设。成员轮替及消融请使用上方成员实验区。", "The basic comparisons below exclude member rules and member behavior and isolate the base A–D/demand hypotheses. Use the member section above for rotation and ablations.", "下の基本比較はメンバー規則とメンバー行動を除外し、基本 A〜D・需要仮説のみを比較します。交代・除去実験は上のメンバー実験を使用してください。")}</p>` : ""}${experimentView()}`;
     bind();
+    renderResearchLab(q(".wave-research-host"), {runtime:r,event,locale,save,download,
+      onRestore:request=>act(()=>restoreResearch(request))});
     renderWaveTrace(q(".wave-trace-host"), { runtime: r, event, locale, label, save, notify, download });
     const demandPanelContext = {runtime:r,event,locale,label,assumptions,save,
       editDraft:mutate=>act(()=>{snapshotDraft();mutate(r.draft);r.advancedText=null;r.dirty=true;}),

@@ -1,0 +1,12 @@
+.wave-lab .wave-research-panel > summary { min-height:44px; cursor:pointer; font-weight:650; padding-block:.5rem; }
+.wave-lab .wave-research-panel button,.wave-lab .wave-research-panel select { min-height:44px; font-size:16px; }
+.wave-lab .wave-research-panel .wave-grid { grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:1rem; }
+.wave-lab .wave-research-panel .wr-scroll { overflow:auto; max-width:100%; margin-block:1rem; overscroll-behavior-inline:contain; }
+.wave-lab .wave-research-panel table { border-collapse:collapse; font-variant-numeric:tabular-nums; width:100%; font-size:.875rem; }
+.wave-lab .wave-research-panel th,.wave-lab .wave-research-panel td { padding:.65rem; text-align:right; border-bottom:1px solid var(--wave-border,#e5deef); min-width:90px; }
+.wave-lab .wave-research-panel th:first-child,.wave-lab .wave-research-panel td:first-child { text-align:left; min-width:160px; }
+.wave-lab .wave-research-panel caption { text-align:left; font-weight:600; padding-block:.5rem; }
+.wave-lab .wave-research-panel td small { display:block; white-space:nowrap; color:#84788f; }
+.wave-lab .wave-research-panel code { overflow-wrap:anywhere; }
+.wave-lab .wave-research-panel li { margin-block:.5rem; font-size:.875rem; line-height:1.7; }
+@media(max-width:600px){.wave-lab .wave-research-panel .wave-grid {grid-template-columns:1fr;}.wave-lab .wave-research-panel .wave-actions>button{width:100%;}.wave-lab .wave-research-panel .wr-scroll{max-height:32rem;}.wave-lab .wave-research-panel #wr-restore{width:100%;}}

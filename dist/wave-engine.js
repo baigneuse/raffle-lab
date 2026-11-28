@@ -1180,3 +1180,6 @@ export function replayWave(state) {
     return {valid,state:rebuilt,mismatches:valid?[]:['Wave state does not match the seed and action log']};
   } catch(error) {return {valid:false,state:null,mismatches:[error.message]};}
 }
+
+// Shared exact Poisson distribution for no-feedback research aggregation.
+export { poisson as sampleWavePoisson };

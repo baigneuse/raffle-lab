@@ -1,3 +1,4 @@
+import { RESEARCH_PRESET_ID } from "./wave-research-preset.js";
 import { mountWaveLab } from "./wave-ui.js";
 import {
   t,
@@ -108,6 +109,10 @@ try {
   }
 } catch {}
 if (!events.some((e) => e.id === state.eventId)) state.eventId = events[0].id;
+// A research link opens its panel without overwriting any saved manual history.
+if (new URLSearchParams(window.location.search).get('study') === RESEARCH_PRESET_ID) {
+  page='wave';state.eventId=suiatsu.id;
+}
 const event = () => events.find((e) => e.id === state.eventId);
 const pool = () =>
   event().pools.find((p) => p.id === state.poolIds[event().id]) ||
