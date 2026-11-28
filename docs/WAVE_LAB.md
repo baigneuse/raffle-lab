@@ -17,6 +17,8 @@ The output describes what configured assumptions can produce. A high or low simu
 
 The original raffle histories and Wave Lab population histories remain separate. Neither mode adds a pity threshold.
 
+The initial example includes three pools. The manual entry selector shows the active pool count; **Enable all and restart** immediately applies every pool in the event (53 for SUIATSU). This explicitly starts a new experiment at entry zero. Individual checkbox edits remain pending until **Apply selected pools and restart**; a notice beside the entry selector identifies unapplied changes. Existing JSON parameters are retained when adding pools.
+
 ## Four mechanisms
 
 | Model                    | Winning decision                                                                                                           | Inventory                                                                                                        |

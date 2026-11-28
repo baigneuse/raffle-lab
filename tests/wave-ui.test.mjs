@@ -355,6 +355,94 @@ await test("Demand Shock editor targets a pool and applies participant growth wi
   );
 });
 
+await test("enable all immediately makes every event pool selectable and the last pool can accept an entry", () => {
+  const c = sampleConfig({ durationMinutes: 420 });
+  c.pools.push({ ...c.pools[0], id: suiatsu.pools[2].id });
+  apply(c);
+  click("#wave-draw");
+  assert.equal($("#wave-pool").options.length, 3);
+  click("#wave-pools-all");
+  const active = stored().session;
+  assert.equal(active.config.pools.length, suiatsu.pools.length);
+  assert.equal($("#wave-pool").options.length, suiatsu.pools.length);
+  assert.equal(active.manual.count, 0);
+  assert.equal(active.now, 0);
+  assert.match($("#wave-active-pool-count").textContent, /53 \/ 53/);
+  assert.equal($("#wave-pool-pending").hidden, true);
+  const lastId = suiatsu.pools.at(-1).id;
+  change("#wave-pool", lastId);
+  click("#wave-draw");
+  assert.equal(stored().session.manual.history.at(-1).poolId, lastId);
+  assert.ok(replayWave(stored().session).valid);
+});
+
+await test("all-pools shortcut preserves pending JSON parameters and adds valid pools to a short experiment", () => {
+  const c = sampleConfig({ model: "B", baseEntriesPerMinute: 17 });
+  c.pools[0].p = 0.123456789;
+  c.pools[0].weight = 87;
+  apply(sampleConfig());
+  draft(c);
+  assert.equal($("#wave-pool-pending").hidden, false);
+  click("#wave-pools-all-near");
+  const active = stored().session;
+  assert.equal(active.config.pools.length, suiatsu.pools.length);
+  assert.equal(active.config.baseEntriesPerMinute, 17);
+  assert.equal(active.config.pools[0].p, c.pools[0].p);
+  assert.equal(active.config.pools[0].weight, 87);
+  assert.deepEqual(active.config.pools[0].releases, c.pools[0].releases);
+  assert.equal(active.config.durationMinutes, 20);
+  assert.equal(active.config.model, "B");
+  assert.ok(active.config.pools.at(-1).releases.every((r) => r.minute < 20));
+  for (const locale of ["en", "ja", "zh"]) {
+    mount(locale);
+    assert.equal($("#wave-pool").options.length, suiatsu.pools.length);
+    assert.match($("#wave-active-pool-count").textContent, /53 \/ 53/);
+  }
+});
+
+await test("checkbox and clear actions override JSON selection but preserve active history until explicit apply", () => {
+  apply(sampleConfig());
+  click("#wave-draw");
+  const active = stored().session;
+  draft(sampleConfig({ baseEntriesPerMinute: 17 }));
+  click(`[data-wave-enabled="${suiatsu.pools[2].id}"]`);
+  assert.equal(stored().draft.pools.length, 3);
+  assert.equal(stored().draft.baseEntriesPerMinute, 17);
+  assert.deepEqual(stored().session, active);
+  assert.equal($("#wave-pool").options.length, 2);
+  assert.equal($("#wave-pool-pending").hidden, false);
+  click("#wave-apply-near-pool");
+  assert.equal($("#wave-pool").options.length, 3);
+  assert.equal(stored().session.manual.count, 0);
+  assert.equal($("#wave-pool-pending").hidden, true);
+  draft(sampleConfig());
+  click("#wave-pools-none");
+  assert.equal(stored().draft.pools.length, 0);
+  assert.equal($("#wave-pool").options.length, 3);
+  click(`[data-wave-enabled="${suiatsu.pools.at(-1).id}"]`);
+  click("#wave-pools-apply");
+  assert.equal($("#wave-pool").options.length, 1);
+  assert.equal($("#wave-pool").value, suiatsu.pools.at(-1).id);
+});
+
+await test("invalid pending JSON cannot reset the running world through enable all", () => {
+  apply(sampleConfig());
+  click("#wave-draw");
+  const active = stored().session;
+  const invalid = sampleConfig();
+  invalid.pools[0].p = 2;
+  draft(invalid);
+  click("#wave-pools-all");
+  assert.deepEqual(stored().session, active);
+  assert.equal($("#wave-config").value, JSON.stringify(invalid));
+  assert.equal($("#wave-pool").options.length, 2);
+  $("#wave-config").value = "{invalid";
+  $("#wave-config").dispatchEvent(new window.Event("input", { bubbles: true }));
+  click("#wave-pools-all-near");
+  assert.deepEqual(stored().session, active);
+  assert.equal($("#wave-config").value, "{invalid");
+});
+
 test.after(() => {
   cleanup?.();
   dom.window.close();

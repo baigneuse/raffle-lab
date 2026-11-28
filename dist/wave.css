@@ -339,6 +339,21 @@
 .wave-lab .wave-filter {
   margin-bottom: 10px;
 }
+.wave-lab .wave-pool-status {
+  margin-bottom: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.wave-lab .wave-pool-status button {
+  width: 100%;
+  white-space: normal;
+  min-height: 44px;
+}
+.wave-lab #wave-pool-pending {
+  margin-top: 12px;
+  border-left: 3px solid #aa91ef;
+  padding-left: 12px;
+}
 @media (max-width: 900px) {
   .wave-lab .wave-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

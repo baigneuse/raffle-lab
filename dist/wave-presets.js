@@ -8,13 +8,15 @@ export const WAVE_SCENARIOS = [
   "combined",
 ];
 /** UI examples only; the engine has no knowledge of artists, dates or screenshot counts. */
-export function poolWaveConfig(event, pool, assumptions = {}) {
+export function poolWaveConfig(event, pool, assumptions = {}, durationMinutes = 420) {
   const { p, expectedEntries } = probability(event, pool, assumptions);
   const capacity = Math.max(
     0,
     Math.floor(pool.seats * (assumptions.fulfillment ?? 1)),
   );
   const step = Math.max(1, Math.round(1 / Math.max(p, 1e-6)));
+  const releaseMinute = Math.min(180, durationMinutes - 1);
+  const probabilityEnd = Math.min(240, durationMinutes);
   return {
     id: pool.id,
     memberIds: pool.memberIds || [pool.member],
@@ -28,9 +30,9 @@ export function poolWaveConfig(event, pool, assumptions = {}) {
     weight: Math.max(1, expectedEntries),
     releases: [
       { minute: 0, amount: Math.floor(capacity * 0.2) },
-      { minute: 180, amount: capacity - Math.floor(capacity * 0.2) },
+      { minute: releaseMinute, amount: capacity - Math.floor(capacity * 0.2) },
     ],
-    probabilitySchedule: [{ start: 180, end: 240, p: Math.min(1, p * 3) }],
+    probabilitySchedule: [{ start: releaseMinute, end: probabilityEnd, p: Math.min(1, p * 3) }],
     winningPositions: Array.from(
       { length: Math.min(capacity, 2000) },
       (_, i) => (i + 1) * step,
