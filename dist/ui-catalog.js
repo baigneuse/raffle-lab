@@ -1,5 +1,9 @@
 /** UI translations. Chinese source messages are stable keys; event facts stay canonical. */
 export const uiCatalog = {
+  "比较时间机制、参与行为与可见报告，观察波段如何形成。": {
+    ja: "時間の仕組み、参加行動、可視化された報告を比較し、当選の集中を検証します。",
+    en: "Compare timing mechanisms, participant behavior and visible reports to explore how clusters form.",
+  },
   抽选模拟器: { ja: "抽選シミュレーター", en: "Raffle simulator" },
   概率与模型: { ja: "確率とモデル", en: "Probability & models" },
   统计实验室: { ja: "統計ラボ", en: "Statistics lab" },

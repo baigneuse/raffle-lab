@@ -1,0 +1,807 @@
+/** Population-time research engine. This module contains no artist-specific facts.
+ * Phase order per minute: releases and previously queued reports; population
+ * applications; zero-delay reports; optional manual applications. Follow-on
+ * arrivals can respond only in a later population phase, never retroactively.
+ * Random helpers are shared with the original per-ticket engine. */
+import { hashSeed, nextRandom, randomSeed } from "./engine.js";
+import {
+  normalizeDemandShocks,
+  demandRates,
+  shockGrowthBound,
+} from "./wave-demand.js";
+export const WAVE_VERSION = 1;
+export const WAVE_MODELS = ["A", "B", "C", "D"];
+export const WAVE_LIMITS = Object.freeze({
+  durationMinutes: 86400,
+  pools: 200,
+  poolMinutes: 200000,
+  expectedEntries: 10000000,
+  actualEntries: 20000000,
+  manualEntries: 100000,
+});
+const copy = (x) => JSON.parse(JSON.stringify(x));
+const has = (o, k) => Object.hasOwn(o, k);
+const fail = (m) => {
+  throw new Error(m);
+};
+const numeric = (v, d, min, max, name, integer = false) => {
+  const n = v === undefined ? d : Number(v);
+  if (
+    !Number.isFinite(n) ||
+    n < min ||
+    n > max ||
+    (integer && !Number.isInteger(n))
+  )
+    fail(`Invalid ${name}`);
+  return n;
+};
+const int = (v, d, min, max, name) => numeric(v, d, min, max, name, true);
+const prob = (v, d, name) => numeric(v, d, 0, 1, name);
+const identifier = (v, name) => {
+  if (
+    typeof v !== "string" ||
+    !v ||
+    v.length > 160 ||
+    ["__proto__", "prototype", "constructor"].includes(v)
+  )
+    fail(`Invalid ${name}`);
+  return v;
+};
+const sortedIntervals = (raw, duration, kind) => {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > 200) fail(`Invalid ${kind} schedule`);
+  const out = raw
+    .map((row) => ({
+      start: int(row.start, 0, 0, duration - 1, `${kind} start`),
+      end: int(row.end, duration, 1, duration, `${kind} end`),
+      ...(kind === "probability"
+        ? { p: prob(row.p, 0, "scheduled probability") }
+        : {
+            multiplier: numeric(
+              row.multiplier,
+              1,
+              0,
+              100,
+              "traffic multiplier",
+            ),
+          }),
+    }))
+    .sort((a, b) => a.start - b.start);
+  let end = 0;
+  for (const r of out) {
+    if (r.end <= r.start || r.start < end)
+      fail(`Overlapping or reversed ${kind} schedule`);
+    end = r.end;
+  }
+  return out;
+};
+export function normalizeWaveConfig(raw = {}) {
+  const durationMinutes = int(
+    raw.durationMinutes,
+    360,
+    1,
+    WAVE_LIMITS.durationMinutes,
+    "duration",
+  );
+  if (!WAVE_MODELS.includes(raw.model ?? "A")) fail("Invalid wave model");
+  if (
+    !Array.isArray(raw.pools) ||
+    !raw.pools.length ||
+    raw.pools.length > WAVE_LIMITS.pools
+  )
+    fail("Invalid wave pools");
+  if (raw.pools.length * durationMinutes > WAVE_LIMITS.poolMinutes)
+    fail("Too many pool-minutes");
+  const ids = new Set();
+  const pools = raw.pools.map((p) => {
+    const id = identifier(p.id, "pool id");
+    if (ids.has(id)) fail("Duplicate pool id");
+    ids.add(id);
+    const capacity = int(p.capacity, p.seats ?? 0, 0, 1000000, "capacity");
+    const releaseMap = new Map();
+    if (p.releases !== undefined && !Array.isArray(p.releases))
+      fail("Invalid releases");
+    for (const r of p.releases ?? []) {
+      const minute = int(r.minute, 0, 0, durationMinutes - 1, "release minute");
+      releaseMap.set(
+        minute,
+        (releaseMap.get(minute) || 0) +
+          int(r.amount, 0, 0, capacity, "release amount"),
+      );
+    }
+    const releases = [...releaseMap]
+      .sort((a, b) => a[0] - b[0])
+      .map(([minute, amount]) => ({ minute, amount }));
+    if (releases.reduce((s, r) => s + r.amount, 0) > capacity)
+      fail("Releases exceed pool capacity");
+    if (p.winningPositions !== undefined && !Array.isArray(p.winningPositions))
+      fail("Invalid winning positions");
+    const winningPositions = [
+      ...new Set(
+        (p.winningPositions ?? []).map((v) =>
+          int(v, undefined, 1, Number.MAX_SAFE_INTEGER, "winning position"),
+        ),
+      ),
+    ].sort((a, b) => a - b);
+    if (winningPositions.length > 100000) fail("Too many winning positions");
+    if (
+      p.memberIds !== undefined &&
+      (!Array.isArray(p.memberIds) ||
+        p.memberIds.length > 64 ||
+        p.memberIds.some(
+          (member) =>
+            typeof member !== "string" || !member || member.length > 160,
+        ))
+    )
+      fail("Invalid member metadata");
+    return {
+      id,
+      memberIds: [...new Set(p.memberIds ?? [])],
+      isGroup: Boolean(p.isGroup),
+      groupId: String(p.groupId ?? ""),
+      prizeId: String(p.prizeId ?? ""),
+      venue: String(p.venue ?? ""),
+      label: String(p.label ?? id),
+      p: prob(p.p, 0.01, "pool probability"),
+      capacity,
+      weight: numeric(p.weight, 1, 0, 1000000, "pool weight"),
+      releases,
+      probabilitySchedule: sortedIntervals(
+        p.probabilitySchedule,
+        durationMinutes,
+        "probability",
+      ),
+      winningPositions,
+      rollover:
+        p.rollover === undefined ? raw.rollover !== false : Boolean(p.rollover),
+    };
+  });
+  const followRaw = raw.follow ?? {};
+  const config = {
+    durationMinutes,
+    startDateTime:
+      raw.startDateTime === undefined ? "" : String(raw.startDateTime),
+    utcOffsetMinutes: int(raw.utcOffsetMinutes, 0, -840, 840, "UTC offset"),
+    model: raw.model ?? "A",
+    pools,
+    baseEntriesPerMinute: numeric(
+      raw.baseEntriesPerMinute,
+      10,
+      0,
+      100000,
+      "entry rate",
+    ),
+    traffic: sortedIntervals(raw.traffic, durationMinutes, "traffic"),
+    demandShocks: normalizeDemandShocks(
+      raw.demandShocks,
+      pools,
+      durationMinutes,
+    ),
+    reportProbability: prob(raw.reportProbability, 0.5, "report probability"),
+    reportDelayMin: int(raw.reportDelayMin, 0, 0, 1440, "minimum report delay"),
+    reportDelayMax: int(raw.reportDelayMax, 5, 0, 1440, "maximum report delay"),
+    follow: {
+      enabled: Boolean(followRaw.enabled),
+      growthPerReport: numeric(
+        followRaw.growthPerReport,
+        0.05,
+        0,
+        100,
+        "follow growth",
+      ),
+      delayMinutes: int(followRaw.delayMinutes, 1, 0, 1440, "follow delay"),
+      durationMinutes: int(
+        followRaw.durationMinutes,
+        30,
+        1,
+        1440,
+        "follow duration",
+      ),
+      maxMultiplier: numeric(
+        followRaw.maxMultiplier,
+        5,
+        1,
+        100,
+        "maximum follow multiplier",
+      ),
+    },
+    rollover: raw.rollover !== false,
+  };
+  if (config.reportDelayMax < config.reportDelayMin)
+    fail("Report delay bounds reversed");
+  if (config.startDateTime) {
+    const date = new Date(config.startDateTime + "Z");
+    if (
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(config.startDateTime) ||
+      !Number.isFinite(date.getTime()) ||
+      date.toISOString().slice(0, 16) !== config.startDateTime
+    )
+      fail("Invalid start date/time");
+  }
+  if (config.baseEntriesPerMinute > 0 && pools.every((p) => p.weight === 0))
+    fail("Positive arrival rate requires a pool weight");
+  let weightedMinutes = durationMinutes;
+  for (const r of config.traffic)
+    weightedMinutes += (r.end - r.start) * (r.multiplier - 1);
+  const expected =
+    config.baseEntriesPerMinute *
+    weightedMinutes *
+    shockGrowthBound(config.demandShocks, config.pools) *
+    (config.follow.enabled ? config.follow.maxMultiplier : 1);
+  if (expected > WAVE_LIMITS.expectedEntries)
+    fail("Wave workload exceeds 10 million expected applications");
+  return config;
+}
+function rngValue(state, poolId, stream) {
+  const entry = state.rng[poolId];
+  const result = nextRandom(entry[stream]);
+  entry[stream] = result.state;
+  return result.random;
+}
+function logFactorial(k) {
+  if (k < 2) return 0;
+  if (k < 32) {
+    let s = 0;
+    for (let i = 2; i <= k; i++) s += Math.log(i);
+    return s;
+  }
+  const x = k;
+  return (
+    (x + 0.5) * Math.log(x) -
+    x +
+    0.9189385332046727 +
+    1 / (12 * x) -
+    1 / (360 * x * x * x) +
+    1 / (1260 * x ** 5)
+  );
+}
+/** Exact Poisson sampler: inversion for small rates, PTRS rejection for large.
+ * The rejection acceptance uses the Poisson PMF (not a Gaussian surrogate). */
+function poisson(lambda, uniform) {
+  if (lambda <= 0) return 0;
+  if (lambda < 30) {
+    const limit = Math.exp(-lambda);
+    let product = 1,
+      n = 0;
+    do {
+      n++;
+      product *= 1 - uniform();
+    } while (product > limit);
+    return n - 1;
+  }
+  const root = Math.sqrt(lambda),
+    b = 0.931 + 2.53 * root,
+    a = -0.059 + 0.02483 * b,
+    inverseAlpha = 1.1239 + 1.1328 / (b - 3.4),
+    vr = 0.9277 - 3.6224 / (b - 2),
+    logLambda = Math.log(lambda);
+  for (;;) {
+    const u = uniform() - 0.5,
+      v = 1 - uniform(),
+      us = 0.5 - Math.abs(u);
+    if (us <= 0) continue;
+    const k = Math.floor(((2 * a) / us + b) * u + lambda + 0.43);
+    if (us >= 0.07 && v <= vr && k >= 0) return k;
+    if (k < 0 || (us < 0.013 && v > us)) continue;
+    if (
+      Math.log((v * inverseAlpha) / (a / (us * us) + b)) <=
+      -lambda + k * logLambda - logFactorial(k)
+    )
+      return k;
+  }
+}
+function poolLedger(p, model) {
+  const available = model === "B" ? 0 : p.capacity;
+  return {
+    entries: 0,
+    wins: 0,
+    reports: 0,
+    remaining: p.capacity,
+    available,
+    discarded: 0,
+    released: model === "B" ? 0 : p.capacity,
+    unreleased: model === "B" ? p.capacity : 0,
+    exhaustedAt: p.capacity === 0 ? 0 : null,
+    emptyAt: [],
+    manualEntries: 0,
+    manualWins: 0,
+  };
+}
+function newMinutePool(p) {
+  return {
+    entries: 0,
+    wins: 0,
+    reports: 0,
+    remaining: p.remaining,
+    available: p.available,
+    manualEntries: 0,
+    manualWins: 0,
+  };
+}
+function rowFor(state, minute) {
+  if (!state.series[minute]) {
+    const pools = Object.fromEntries(
+      state.config.pools.map((p) => [p.id, newMinutePool(state.pools[p.id])]),
+    );
+    state.series[minute] = {
+      minute,
+      entries: 0,
+      wins: 0,
+      reports: 0,
+      remaining: 0,
+      available: 0,
+      manualEntries: 0,
+      manualWins: 0,
+      pools,
+    };
+    syncBalances(state, minute);
+  }
+  return state.series[minute];
+}
+function syncBalances(state, minute) {
+  const row = state.series[minute];
+  if (!row) return;
+  row.remaining = 0;
+  row.available = 0;
+  for (const p of state.config.pools) {
+    const ledger = state.pools[p.id];
+    row.pools[p.id].remaining = ledger.remaining;
+    row.pools[p.id].available = ledger.available;
+    row.remaining += ledger.remaining;
+    row.available += ledger.available;
+  }
+}
+function publish(state, minute, poolId, count) {
+  if (!count) return;
+  const row = rowFor(state, minute);
+  row.reports += count;
+  row.pools[poolId].reports += count;
+  state.pools[poolId].reports += count;
+  state.totalReports += count;
+  // Feedback has no access to winners who did not publish. A zero-delay setting
+  // still cannot change a population phase that has already been processed.
+  const f = state.config.follow;
+  if (f.enabled) {
+    const starts = minute + Math.max(1, f.delayMinutes),
+      ends = starts + f.durationMinutes;
+    for (const [at, delta] of [
+      [starts, count],
+      [ends, -count],
+    ]) {
+      if (!state.followChanges[at]) state.followChanges[at] = {};
+      state.followChanges[at][poolId] =
+        (has(state.followChanges[at], poolId)
+          ? state.followChanges[at][poolId]
+          : 0) + delta;
+    }
+  }
+}
+function scheduleReport(state, minute, poolId) {
+  if (rngValue(state, poolId, "report") >= state.config.reportProbability)
+    return;
+  const lo = state.config.reportDelayMin,
+    hi = state.config.reportDelayMax;
+  const delay =
+    lo + Math.floor(rngValue(state, poolId, "delay") * (hi - lo + 1));
+  const at = minute + delay;
+  if (delay === 0) {
+    publish(state, minute, poolId, 1);
+    return;
+  }
+  if (!state.pendingReports[at]) state.pendingReports[at] = {};
+  state.pendingReports[at][poolId] =
+    (has(state.pendingReports[at], poolId)
+      ? state.pendingReports[at][poolId]
+      : 0) + 1;
+}
+function boundary(state, minute) {
+  if (minute >= state.config.durationMinutes || state.boundaryThrough >= minute)
+    return;
+  const row = rowFor(state, minute);
+  for (const [poolId, delta] of Object.entries(
+    state.followChanges[minute] ?? {},
+  ))
+    state.followActive[poolId] += delta;
+  delete state.followChanges[minute];
+  for (const p of state.config.pools) {
+    const ledger = state.pools[p.id];
+    if (state.config.model === "B") {
+      const release = p.releases.find((r) => r.minute === minute);
+      if (release) {
+        if (!p.rollover) {
+          ledger.discarded += ledger.available;
+          ledger.remaining -= ledger.available;
+          ledger.available = 0;
+        }
+        ledger.released += release.amount;
+        ledger.unreleased -= release.amount;
+        ledger.available += release.amount;
+      }
+    }
+    if (ledger.remaining === 0 && ledger.exhaustedAt === null)
+      ledger.exhaustedAt = minute;
+  }
+  const pending = state.pendingReports[minute];
+  if (pending) {
+    for (const [id, count] of Object.entries(pending))
+      publish(state, minute, id, count);
+    delete state.pendingReports[minute];
+  }
+  state.boundaryThrough = minute;
+  syncBalances(state, minute);
+  return row;
+}
+function effectiveProbability(state, p, minute) {
+  const ledger = state.pools[p.id];
+  if (ledger.available <= 0 || ledger.remaining <= 0) return 0;
+  if (state.config.model === "D") {
+    const scheduled = p.probabilitySchedule.find(
+      (r) => minute >= r.start && minute < r.end,
+    );
+    return scheduled ? scheduled.p : p.p;
+  }
+  return p.p;
+}
+function win(state, p, minute, manual = false) {
+  const ledger = state.pools[p.id];
+  const row = rowFor(state, minute);
+  ledger.wins++;
+  ledger.remaining--;
+  ledger.available--;
+  state.totalWins++;
+  row.wins++;
+  row.pools[p.id].wins++;
+  if (manual) {
+    ledger.manualWins++;
+    row.manualWins++;
+    row.pools[p.id].manualWins++;
+  }
+  if (ledger.available === 0 && ledger.emptyAt.at(-1) !== minute)
+    ledger.emptyAt.push(minute);
+  if (ledger.remaining === 0 && ledger.exhaustedAt === null)
+    ledger.exhaustedAt = minute;
+  scheduleReport(state, minute, p.id);
+}
+function lowerBound(values, target) {
+  let low = 0,
+    high = values.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (values[middle] < target) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+function populationPool(state, p, minute, entries) {
+  const ledger = state.pools[p.id];
+  const row = rowFor(state, minute);
+  const previous = ledger.entries;
+  ledger.entries += entries;
+  state.totalEntries += entries;
+  row.entries += entries;
+  row.pools[p.id].entries += entries;
+  if (!entries || ledger.available <= 0) return;
+  if (state.config.model === "C") {
+    let i = lowerBound(p.winningPositions, previous + 1);
+    while (
+      i < p.winningPositions.length &&
+      p.winningPositions[i] <= ledger.entries &&
+      ledger.available > 0
+    ) {
+      win(state, p, minute);
+      i++;
+    }
+    return;
+  }
+  const chance = effectiveProbability(state, p, minute);
+  if (chance <= 0) return;
+  // Geometric failure gaps are an exact Bernoulli process, aggregated within a
+  // minute. There is no authored winner list or compulsory quota filling.
+  if (chance === 1) {
+    for (let i = 0, n = Math.min(entries, ledger.available); i < n; i++)
+      win(state, p, minute);
+    return;
+  }
+  const logFailure = Math.log1p(-chance);
+  let position = 0;
+  while (ledger.available > 0) {
+    const u = rngValue(state, p.id, "draw");
+    position += Math.floor(Math.log1p(-u) / logFailure) + 1;
+    if (position > entries) break;
+    win(state, p, minute);
+  }
+}
+function processPopulation(state, minute) {
+  if (state.processedThrough >= minute) return;
+  boundary(state, minute);
+  const config = state.config;
+  let multiplier = 1;
+  const traffic = config.traffic.find(
+    (r) => minute >= r.start && minute < r.end,
+  );
+  if (traffic) multiplier = traffic.multiplier;
+  const followMultipliers = Object.fromEntries(
+    config.pools.map((p) => [
+      p.id,
+      config.follow.enabled
+        ? Math.min(
+            config.follow.maxMultiplier,
+            1 +
+              Math.max(0, state.followActive[p.id]) *
+                config.follow.growthPerReport,
+          )
+        : 1,
+    ]),
+  );
+  const demand = demandRates(config, minute, followMultipliers);
+  const sum = config.pools.reduce((s, p) => s + p.weight, 0);
+  const followMultiplier = sum
+    ? config.pools.reduce((s, p) => s + p.weight * followMultipliers[p.id], 0) /
+      sum
+    : 1;
+  const arrivals = config.pools.map((p) =>
+    poisson(demand.rates[p.id], () => rngValue(state, p.id, "traffic")),
+  );
+  if (
+    state.totalEntries + arrivals.reduce((s, n) => s + n, 0) >
+    WAVE_LIMITS.actualEntries
+  )
+    fail("Wave exceeds 20 million applications");
+  config.pools.forEach((p, i) => populationPool(state, p, minute, arrivals[i]));
+  state.processedThrough = minute;
+  state.series[minute].trafficMultiplier = multiplier;
+  state.series[minute].followMultiplier = followMultiplier;
+  state.series[minute].followMultipliers = followMultipliers;
+  state.series[minute].expectedEntries = demand.totalRate;
+  state.series[minute].demandShares = demand.shares;
+  state.series[minute].shockMultipliers = demand.shockMultipliers;
+  for (const p of config.pools) {
+    state.series[minute].pools[p.id].expectedEntries = demand.rates[p.id];
+    state.series[minute].pools[p.id].followMultiplier = followMultipliers[p.id];
+    state.series[minute].pools[p.id].demandShare = demand.shares[p.id];
+  }
+  syncBalances(state, minute);
+}
+export function createWave(rawConfig, seed = randomSeed()) {
+  const config = normalizeWaveConfig(rawConfig),
+    canonicalSeed = String(seed);
+  if (!canonicalSeed || canonicalSeed.length > 200) fail("Invalid wave seed");
+  const state = {
+    version: WAVE_VERSION,
+    config,
+    seed: canonicalSeed,
+    now: 0,
+    processedThrough: -1,
+    boundaryThrough: -1,
+    pools: Object.fromEntries(
+      config.pools.map((p) => [p.id, poolLedger(p, config.model)]),
+    ),
+    series: [],
+    manual: { count: 0, wins: 0, losses: 0, firstWin: null, history: [] },
+    pendingReports: {},
+    followChanges: {},
+    followActive: Object.fromEntries(config.pools.map((p) => [p.id, 0])),
+    totalEntries: 0,
+    totalWins: 0,
+    totalReports: 0,
+    actions: [],
+    rng: Object.fromEntries(
+      config.pools.map((p) => [
+        p.id,
+        Object.fromEntries(
+          ["traffic", "draw", "report", "delay", "manual"].map((stream) => [
+            stream,
+            hashSeed(`${canonicalSeed}:${p.id}:${stream}`),
+          ]),
+        ),
+      ]),
+    ),
+  };
+  boundary(state, 0);
+  return state;
+}
+function assertState(state) {
+  if (
+    !state ||
+    state.version !== WAVE_VERSION ||
+    !state.config ||
+    !state.pools ||
+    !Array.isArray(state.series)
+  )
+    fail("Invalid wave state");
+}
+function advanceMutable(state, minutes) {
+  const target =
+    state.now +
+    int(minutes, undefined, 0, WAVE_LIMITS.durationMinutes, "advance minutes");
+  if (target > state.config.durationMinutes)
+    fail("Cannot advance past the simulation horizon");
+  for (let minute = state.now; minute < target; minute++)
+    processPopulation(state, minute);
+  state.now = target;
+  boundary(state, target);
+  return state;
+}
+export function advanceWave(state, minutes) {
+  assertState(state);
+  const next = copy(state);
+  advanceMutable(next, minutes);
+  next.actions.push({ type: "advance", minutes });
+  return next;
+}
+function manualMutable(state, poolId, advanceMinutes) {
+  const p = state.config.pools.find((p) => p.id === poolId);
+  if (!p) fail("Unknown wave pool");
+  if (state.now >= state.config.durationMinutes) fail("Simulation has ended");
+  const step = int(
+    advanceMinutes,
+    1,
+    0,
+    WAVE_LIMITS.durationMinutes,
+    "manual time step",
+  );
+  if (state.now + step > state.config.durationMinutes)
+    fail("Manual step exceeds simulation horizon");
+  if (state.manual.count >= WAVE_LIMITS.manualEntries)
+    fail("Manual history limit exceeded");
+  processPopulation(state, state.now);
+  if (state.totalEntries >= WAVE_LIMITS.actualEntries)
+    fail("Wave exceeds 20 million applications");
+  const ledger = state.pools[p.id],
+    row = rowFor(state, state.now);
+  ledger.entries++;
+  ledger.manualEntries++;
+  row.entries++;
+  row.manualEntries++;
+  row.pools[p.id].entries++;
+  row.pools[p.id].manualEntries++;
+  state.totalEntries++;
+  const random = rngValue(state, p.id, "manual");
+  let effectiveP = effectiveProbability(state, p, state.now),
+    outcome;
+  if (state.config.model === "C") {
+    outcome =
+      ledger.available > 0 && p.winningPositions.includes(ledger.entries);
+    effectiveP = outcome ? 1 : 0;
+  } else outcome = random < effectiveP;
+  if (outcome) win(state, p, state.now, true);
+  const manual = state.manual;
+  manual.count++;
+  manual.wins += outcome ? 1 : 0;
+  manual.losses += outcome ? 0 : 1;
+  if (outcome && manual.firstWin === null) manual.firstWin = manual.count;
+  const record = {
+    index: manual.count,
+    poolId,
+    minute: state.now,
+    poolEntryIndex: ledger.entries,
+    outcome,
+    effectiveP,
+    random,
+    remaining: ledger.remaining,
+    available: ledger.available,
+  };
+  manual.history.push(record);
+  syncBalances(state, state.now);
+  advanceMutable(state, step);
+  return state;
+}
+export function manualWaveDraw(state, poolId, { advanceMinutes = 1 } = {}) {
+  assertState(state);
+  const next = copy(state);
+  manualMutable(next, poolId, advanceMinutes);
+  next.actions.push({ type: "manual", poolId, advanceMinutes });
+  return next;
+}
+export function runWave(config, seed) {
+  const state = createWave(config, seed);
+  advanceMutable(state, state.config.durationMinutes);
+  state.actions.push({
+    type: "advance",
+    minutes: state.config.durationMinutes,
+  });
+  return state;
+}
+/** Fast whole-trajectory runner for many independently seeded trials. Plans must
+ * be chronological. Each manual ticket competes with the same population pool. */
+export function runWavePlan(config, seed, plan = [], { finish = false } = {}) {
+  const state = createWave(config, seed);
+  if (!Array.isArray(plan)) fail("Invalid manual plan");
+  for (const item of plan) {
+    const minute = int(
+      item.minute,
+      undefined,
+      0,
+      state.config.durationMinutes - 1,
+      "manual plan minute",
+    );
+    if (minute < state.now) fail("Manual plans overlap or go backwards");
+    const tickets = int(
+      item.tickets,
+      1,
+      0,
+      WAVE_LIMITS.manualEntries,
+      "ticket count",
+    );
+    const spacing = int(
+      item.spacingMinutes,
+      0,
+      0,
+      WAVE_LIMITS.durationMinutes,
+      "ticket spacing",
+    );
+    if (
+      tickets &&
+      minute + (tickets - 1) * spacing >= state.config.durationMinutes
+    )
+      fail("Manual plan exceeds horizon");
+    if (minute > state.now) {
+      state.actions.push({ type: "advance", minutes: minute - state.now });
+      advanceMutable(state, minute - state.now);
+    }
+    for (let i = 0; i < tickets; i++) {
+      const step = i < tickets - 1 ? spacing : 0;
+      manualMutable(state, item.poolId, step);
+      state.actions.push({
+        type: "manual",
+        poolId: item.poolId,
+        advanceMinutes: step,
+      });
+    }
+  }
+  if (finish && state.now < state.config.durationMinutes) {
+    state.actions.push({
+      type: "advance",
+      minutes: state.config.durationMinutes - state.now,
+    });
+    advanceMutable(state, state.config.durationMinutes - state.now);
+  }
+  return state;
+}
+export function summarizeWave(state) {
+  assertState(state);
+  const observed = state.series.filter(Boolean);
+  return {
+    now: state.now,
+    entries: state.totalEntries,
+    wins: state.totalWins,
+    reports: state.totalReports,
+    rate: state.totalEntries ? state.totalWins / state.totalEntries : null,
+    pendingReports: Object.values(state.pendingReports).reduce(
+      (s, p) => s + Object.values(p).reduce((a, n) => a + n, 0),
+      0,
+    ),
+    remaining: Object.values(state.pools).reduce((s, p) => s + p.remaining, 0),
+    available: Object.values(state.pools).reduce((s, p) => s + p.available, 0),
+    manual: copy(state.manual),
+    pools: copy(state.pools),
+    peakReports: observed.reduce((max, row) => Math.max(max, row.reports), 0),
+  };
+}
+export function replayWave(state) {
+  try {
+    assertState(state);
+    if (!Array.isArray(state.actions) || state.actions.length > 200000)
+      fail("Invalid wave actions");
+    let rebuilt = createWave(state.config, state.seed);
+    for (const action of state.actions) {
+      if (action.type === "advance") {
+        advanceMutable(rebuilt, action.minutes);
+        rebuilt.actions.push(copy(action));
+      } else if (action.type === "manual") {
+        manualMutable(rebuilt, action.poolId, action.advanceMinutes);
+        rebuilt.actions.push(copy(action));
+      } else fail("Unknown wave action");
+    }
+    const valid = JSON.stringify(rebuilt) === JSON.stringify(state);
+    return {
+      valid,
+      state: rebuilt,
+      mismatches: valid
+        ? []
+        : ["Wave state does not match the seed and action log"],
+    };
+  } catch (error) {
+    return { valid: false, state: null, mismatches: [error.message] };
+  }
+}

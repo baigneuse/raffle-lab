@@ -87,7 +87,7 @@ export function probability(event, pool, assumptions = {}) {
   };
 }
 
-function hashSeed(seed) {
+export function hashSeed(seed) {
   let hash = 2166136261;
   for (const char of String(seed)) {
     hash ^= char.codePointAt(0);
@@ -95,7 +95,7 @@ function hashSeed(seed) {
   }
   return hash >>> 0;
 }
-function nextRandom(state) {
+export function nextRandom(state) {
   const next = (state + 0x6d2b79f5) >>> 0;
   let t = next;
   t = Math.imul(t ^ (t >>> 15), t | 1);

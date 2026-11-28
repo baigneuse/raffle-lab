@@ -39,12 +39,15 @@ const joMembers = [
 ];
 function makePools(eventId, prizes) {
   return prizes.flatMap(({ id, name, seats, share, members, venues }) =>
-    members.flatMap(([memberId, member, memberWeight]) =>
+    members.flatMap(([memberId, member, memberWeight, constituents]) =>
       venues.map(([venueId, venue, date, venueWeight]) => ({
         id: `${eventId}-${id.toLowerCase()}-${memberId}-${venueId}`,
         prizeId: id,
         prizeName: name,
         member,
+        memberIds: constituents || [member],
+        isGroup: Boolean(constituents),
+        groupId: constituents ? memberId : "",
         venue,
         date,
         seats,
@@ -54,8 +57,8 @@ function makePools(eventId, prizes) {
     ),
   );
 }
-const allNizi = [["all", "NiziU 全员", 1]];
-const allJO1 = [["all", "JO1 全员", 1]];
+const allNizi = [["all", "NiziU 全员", 1, niziMembers.map((m) => m[1])]];
+const allJO1 = [["all", "JO1 全员", 1, joMembers.map((m) => m[1])]];
 const niziVenues = (tokyoDate = "2025-05-11") => [
   ["tokyo", "东京", tokyoDate, 1.2],
   ["osaka", "大阪", "2025-05-05", 0.8],
@@ -113,8 +116,18 @@ export const events = [
         seats: 30,
         share: 0.12,
         members: [
-          ["unit1", "Unit 1 · MAKO / MAYA / RIKU / MAYUKA / NINA", 1.1],
-          ["unit2", "Unit 2 · RIO / AYAKA / RIMA / MIIHI", 0.9],
+          [
+            "unit1",
+            "Unit 1 · MAKO / MAYA / RIKU / MAYUKA / NINA",
+            1.1,
+            ["MAKO", "MAYA", "RIKU", "MAYUKA", "NINA"],
+          ],
+          [
+            "unit2",
+            "Unit 2 · RIO / AYAKA / RIMA / MIIHI",
+            0.9,
+            ["RIO", "AYAKA", "RIMA", "MIIHI"],
+          ],
         ],
         venues: niziVenues(),
       },

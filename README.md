@@ -16,6 +16,16 @@ An interactive lottery research simulator: choose a pool and submit one simulate
 
 There is no built-in pity threshold or guaranteed eventual win. The seeded generator supports reproducible research and is not intended for awarding real prizes.
 
+## Wave Lab
+
+**Wave Lab** is a separate advanced mode for studying when wins and visible reports cluster. It keeps the original one-entry simulator and adds a shared pool ledger for virtual participants and manual entries, an explicit simulated clock, four population mechanisms, delayed reporting, report-triggered participation, observation imports and repeated comparisons.
+
+The reference of approximately **125 chat screenshots on November 28, 2026** is a user observation, not a verified winner count. Its end time and time zone are editable assumptions; duplicates, forwards, mixed pools and reporting delays remain possible. Simulated report counts must not be read as actual win probabilities without a population entry denominator.
+
+Demand Shock separately models targeted exogenous participation changes and report-driven same-pool herd behavior. Growth changes raw demand; redistribution reallocates the expected total. Neither automatically raises winning probabilities. Demand-only, probability-only and combined comparisons keep these hypotheses visible.
+
+Read [Wave Lab methodology and architecture](docs/WAVE_LAB.md) or the [Japanese guide](docs/WAVE_LAB.ja.md). Settings and simulation records are local to the browser; screenshots are stored locally and are not sent for OCR.
+
 ## Run and test
 
 Use **Node.js 22+** for tests and **Python 3** for the example static server. Production assets have no runtime package dependencies or build step.
@@ -32,16 +42,16 @@ Open <http://localhost:8080>. ES modules and the worker require HTTP(S); opening
 
 Estimated entries = sales × eligible-serial ratio × use rate × normalized prize share × normalized pool demand weight within that prize. Estimated base probability is `min(1, seats × fulfillment / estimated entries)`. Zero forecast demand is flagged and yields an estimated probability of zero. Demand shares, usage and eligibility ratios are assumptions, not official measurements.
 
-| Model | Decision logic |
-| --- | --- |
-| Fixed probability | Each seeded random number is compared with the configured probability. |
-| Winning sequence | Only specified application indices win; base probability does not determine outcomes. |
-| Winning codes | Only unused codes in a synthetic winning set win. Never enter real serial codes. |
-| Finite inventory | Random draws stop winning when the trajectory's cap is reached; filling the cap is not guaranteed. |
-| Time quotas | Random draws use per-slot and total caps. Slots are simulated, not the operator's server clock. |
-| Dynamic probability | Log-odds change by application index, independently of previous losses. |
+| Model               | Decision logic                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------------- |
+| Fixed probability   | Each seeded random number is compared with the configured probability.                             |
+| Winning sequence    | Only specified application indices win; base probability does not determine outcomes.              |
+| Winning codes       | Only unused codes in a synthetic winning set win. Never enter real serial codes.                   |
+| Finite inventory    | Random draws stop winning when the trajectory's cap is reached; filling the cap is not guaranteed. |
+| Time quotas         | Random draws use per-slot and total caps. Slots are simulated, not the operator's server clock.    |
+| Dynamic probability | Log-odds change by application index, independently of previous losses.                            |
 
-Caps apply to one simulated trajectory, not a population of competing users. Sequence/code models and capped/time-varying models do not have the fixed model's long-run convergence guarantee. Batch code experiments use a synthetic SIM code stream by default, not an estimate of actual winning-code prevalence.
+In the basic simulator, caps apply to one simulated trajectory, not a population of competing users. Wave Lab adds the population-wide simulated ledger described separately. Sequence/code models and capped/time-varying models do not have the fixed model's long-run convergence guarantee. Batch code experiments use a synthetic SIM code stream by default, not an estimate of actual winning-code prevalence.
 
 Changing settings preserves previous snapshots. A restart resets only the selected pool. The same seed reproduces results only when settings and inputs also match; replay uses the settings and inputs stored with every entry.
 

@@ -1,0 +1,403 @@
+@import url("./wave-observations.css");
+.wave-lab {
+  --wave-border: #e5deef;
+  --wave-ink: #59486c;
+  --wave-soft: #f6f2fc;
+}
+.wave-lab button,
+.wave-lab input,
+.wave-lab select,
+.wave-lab textarea {
+  font: inherit;
+}
+.wave-lab .wave-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  align-items: start;
+  margin-bottom: 18px;
+}
+.wave-lab h2 {
+  font-size: 19px;
+}
+.wave-lab h3 {
+  font-size: 16px;
+  margin: 10px 0;
+}
+.wave-lab p {
+  font-size: 14px;
+  line-height: 1.8;
+  color: #84788f;
+}
+.wave-lab .wave-subtle {
+  font-size: 12px;
+  color: #9a8aa8;
+}
+.wave-lab .wave-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.wave-lab .wave-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13px;
+  min-width: 0;
+}
+.wave-lab .wave-field input,
+.wave-lab .wave-field select,
+.wave-lab .wave-field textarea {
+  width: 100%;
+  border: 1px solid var(--wave-border);
+  border-radius: 7px;
+  padding: 9px;
+  background: #fff;
+  color: var(--wave-ink);
+  min-width: 0;
+}
+.wave-lab .wave-field textarea {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  min-height: 110px;
+  resize: vertical;
+}
+.wave-lab .wave-field label {
+  line-height: 1.5;
+  color: #7e6d8c;
+}
+.wave-lab .wave-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.wave-lab .wave-check input {
+  accent-color: #7355df;
+  flex-shrink: 0;
+}
+.wave-lab .wave-actions {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 17px 0;
+}
+.wave-lab .wave-actions button {
+  min-height: 38px;
+}
+.wave-lab .wave-status {
+  background: #f2edf9;
+  border: 1px solid #e7dcf3;
+  border-radius: 9px;
+  padding: 13px 16px;
+  font-size: 13px;
+  color: #837090;
+  line-height: 1.8;
+  margin: 16px 0;
+}
+.wave-lab .wave-danger {
+  color: #a75769;
+}
+.wave-lab details {
+  margin: 17px 0;
+}
+.wave-lab summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: #746084;
+  padding: 9px 0;
+  line-height: 1.7;
+}
+.wave-lab .wave-pool-picker {
+  max-height: 220px;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--wave-border);
+  border-radius: 8px;
+}
+.wave-lab .wave-wide {
+  grid-column: 1/-1;
+}
+.wave-lab .wave-inline {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.wave-lab .wave-inline > .wave-field {
+  flex: 1;
+  min-width: 120px;
+}
+.wave-lab .wave-clock {
+  font-size: 27px;
+  color: #7355b0;
+  font-weight: 500;
+  letter-spacing: -0.8px;
+}
+.wave-lab .wave-manual {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 22px;
+}
+.wave-lab .wave-ticketbox {
+  padding: 20px;
+  background: radial-gradient(ellipse at top, #f2eaff, #fff);
+  border: 1px solid #e8dff6;
+  border-radius: 12px;
+}
+.wave-lab .wave-result {
+  min-height: 52px;
+  color: #8a749c;
+  line-height: 1.6;
+  font-size: 15px;
+  margin: 18px 0;
+}
+.wave-lab .wave-result.won {
+  color: #3f9979;
+}
+.wave-lab .wave-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 17px 0;
+}
+.wave-lab .wave-metric {
+  padding: 14px;
+  background: var(--wave-soft);
+  border-radius: 8px;
+  min-width: 0;
+}
+.wave-lab .wave-metric label {
+  font-size: 12px;
+  color: #9786a5;
+  line-height: 1.6;
+  display: block;
+}
+.wave-lab .wave-metric strong {
+  font-size: 25px;
+  display: block;
+  font-weight: 500;
+  color: #7355b0;
+  margin-top: 6px;
+}
+.wave-lab .wave-chart {
+  width: 100%;
+  height: auto;
+  max-height: 360px;
+  display: block;
+}
+.wave-lab .wave-chart text {
+  font:
+    11px "DM Sans",
+    sans-serif;
+  fill: #9c8baa;
+}
+.wave-lab .wave-chart-grid {
+  stroke: #eee7f4;
+  stroke-dasharray: 4;
+}
+.wave-lab .wave-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+.wave-lab .wave-legend span {
+  font-size: 12px;
+  color: #8d7e9b;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.wave-lab .wave-legend i {
+  width: 12px;
+  height: 3px;
+  display: inline-block;
+}
+.wave-lab td,
+.wave-lab th {
+  font-size: 12px;
+  padding: 10px 8px;
+}
+.wave-lab td input {
+  max-width: 95px;
+  padding: 7px;
+  border: 1px solid var(--wave-border);
+  border-radius: 5px;
+  font: inherit;
+  width: 100%;
+}
+.wave-lab progress {
+  accent-color: #8b68d2;
+  width: 100%;
+  height: 12px;
+}
+.wave-lab .wave-log {
+  max-height: 230px;
+  overflow: auto;
+}
+.wave-lab .wave-hist {
+  display: flex;
+  gap: 3px;
+  align-items: end;
+  height: 125px;
+  margin: 18px 0 8px;
+}
+.wave-lab .wave-hist > span {
+  background: #bca5e3;
+  min-width: 3px;
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  position: relative;
+}
+.wave-lab .wave-hist-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #9b8ca7;
+}
+.wave-lab .wave-note {
+  border-left: 3px solid #b89ce7;
+  padding: 9px 13px;
+  background: #faf8fd;
+  margin: 14px 0;
+}
+.wave-lab .wave-error {
+  margin: 12px 0;
+  color: #a15a67;
+  background: #fff2f5;
+  border: 1px solid #f2dbe2;
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.wave-lab .wave-remaining {
+  font-variant-numeric: tabular-nums;
+}
+.wave-lab .wave-primary {
+  background: #7355df;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 12px 20px;
+  cursor: pointer;
+}
+.wave-lab button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wave-lab .wave-heading-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+}
+.wave-lab .wave-heading-row .wave-field {
+  min-width: 190px;
+}
+.wave-lab .wave-compact {
+  margin: 8px 0;
+}
+.wave-lab .wave-empty {
+  padding: 25px;
+  text-align: center;
+  color: #a396b1;
+  font-size: 14px;
+}
+.wave-lab .wave-chart-table {
+  max-height: 330px;
+  overflow: auto;
+}
+.wave-lab .wave-pool-heading {
+  white-space: normal;
+  max-width: 270px;
+  min-width: 170px;
+}
+.wave-lab .wave-preview {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wave-lab .wave-reference {
+  border: 1px dashed #d5bee8;
+  border-radius: 9px;
+  padding: 13px;
+  margin: 14px 0;
+  background: #fdfaff;
+}
+.wave-lab .wave-reference strong {
+  font-size: 14px;
+  color: #8c6ca4;
+}
+.wave-lab .wave-filter {
+  margin-bottom: 10px;
+}
+@media (max-width: 900px) {
+  .wave-lab .wave-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wave-lab .wave-manual {
+    grid-template-columns: 1fr;
+  }
+  .wave-lab .wave-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .wave-lab .content-panel {
+    padding: 16px;
+  }
+  .wave-lab .wave-grid {
+    gap: 12px;
+  }
+  .wave-lab .wave-field {
+    font-size: 12px;
+  }
+  .wave-lab .wave-pool-picker {
+    grid-template-columns: 1fr;
+  }
+  .wave-lab .wave-clock {
+    font-size: 23px;
+  }
+  .wave-lab .wave-header {
+    flex-direction: column;
+  }
+  .wave-lab .wave-heading-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .wave-lab .wave-heading-row .wave-field {
+    min-width: 0;
+  }
+  .wave-lab .wave-metric {
+    padding: 11px;
+  }
+  .wave-lab .wave-metric strong {
+    font-size: 23px;
+  }
+  .wave-lab .wave-metric label {
+    font-size: 11px;
+  }
+  .wave-lab .wave-inline > .wave-field {
+    min-width: 110px;
+  }
+  .wave-lab .wave-actions button {
+    font-size: 12px;
+  }
+  .wave-lab .wave-chart {
+    min-width: 530px;
+  }
+  .wave-lab .wave-chart-wrap {
+    overflow-x: auto;
+  }
+  .wave-lab .wave-reference p {
+    font-size: 12px;
+  }
+}

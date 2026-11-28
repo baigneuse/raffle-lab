@@ -11,12 +11,12 @@ const members = [
   ["in", "I.N", 0.95],
 ];
 const units = [
-  ["unit-a", "Unit A · Bang Chan / Lee Know", 1.2],
-  ["unit-b", "Unit B · Changbin / Seungmin", 0.85],
-  ["unit-c", "Unit C · Hyunjin / HAN", 1.5],
-  ["unit-d", "Unit D · Felix / I.N", 1.35],
+  ["unit-a", "Unit A · Bang Chan / Lee Know", 1.2, ["Bang Chan", "Lee Know"]],
+  ["unit-b", "Unit B · Changbin / Seungmin", 0.85, ["Changbin", "Seungmin"]],
+  ["unit-c", "Unit C · Hyunjin / HAN", 1.5, ["Hyunjin", "HAN"]],
+  ["unit-d", "Unit D · Felix / I.N", 1.35, ["Felix", "I.N"]],
 ];
-const all = [["all", "全员", 1]];
+const all = [["all", "全员", 1, members.map((m) => m[1])]];
 const venues = [
   ["kanto", "关东 · 涩谷", "2026-12-20", 1.25, "ベルサール渋谷ガーデン B1F"],
   ["kansai", "关西 · 大阪", "2027-01-30", 1, "インテックス大阪 5号馆"],
@@ -90,12 +90,15 @@ const prizes = [
   },
 ];
 const pools = prizes.flatMap((prize) =>
-  prize.members.flatMap(([memberId, member, weight]) =>
+  prize.members.flatMap(([memberId, member, weight, constituents]) =>
     prize.venues.map(([venueId, venue, date, venueWeight, venueFullName]) => ({
       id: `skz-suiatsu-${prize.id}-${memberId}-${venueId}`,
       prizeId: prize.id,
       prizeName: prize.name,
       member,
+      memberIds: constituents || [member],
+      isGroup: Boolean(constituents),
+      groupId: constituents ? memberId : "",
       venue,
       date,
       seats: prize.seats,

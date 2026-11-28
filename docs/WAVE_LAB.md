@@ -1,0 +1,135 @@
+# Wave Lab
+
+[日本語](WAVE_LAB.ja.md) · [Raffle Lab](../README.md)
+
+Wave Lab compares explanations for clusters of wins and chat reports. It extends the existing probability calculation and seeded random generator; it does not replace the basic one-entry simulator. Its state is a **simulated population**, so background participants and your manual entries draw from the same pool inventory.
+
+The output describes what configured assumptions can produce. A high or low simulated frequency does not establish the operator's actual implementation. Parameters fitted to the same observation cannot independently validate that observation.
+
+## Start an experiment
+
+1. Open **Wave Lab**, select an activity and the pools to include, and review the inherited probabilities and capacities.
+2. Set the local start date/time, UTC offset, duration, random seed, participation rate, reporting assumptions and mechanism. All timing is simulated; waiting in the real world does not consume simulated inventory.
+3. Apply the configuration to start a new population experiment. Changing its assumptions is a new experiment, not a rewrite of already observed outcomes.
+4. Submit one manual entry, or advance the clock. Background participants continue applying and consuming available slots during processed time. Manual entries compete with that population rather than receiving a separate inventory.
+5. Compare entry counts, actual wins, actual wins divided by entries, visible reports and remaining inventory. Each has a different meaning.
+6. Use repeated comparisons to estimate conditional scenario frequencies, or import observations to compare report timelines.
+
+The original raffle histories and Wave Lab population histories remain separate. Neither mode adds a pity threshold.
+
+## Four mechanisms
+
+| Model                    | Winning decision                                                                                                           | Inventory                                                                                                        |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| A: fixed probability     | A configured probability for every pool; random outcomes for each eligible entry.                                          | A shared pool cap. After depletion, further entries lose.                                                        |
+| B: scheduled release     | A pool's configured random probability, conditional on currently available inventory.                                      | Release times and amounts are configured before the run. Pools may share a schedule or have different schedules. |
+| C: winning entry indices | The cumulative pool entry index is matched against a configured set of winning positions. The clock does not decide a win. | The pool cap still applies. Changing traffic changes when an index is reached.                                   |
+| D: probability timetable | A preconfigured probability applies within each time interval, falling back to the pool's base probability elsewhere.      | A shared pool cap. The timetable changes probability, not the release of slots.                                  |
+
+For B, **rollover** retains unused released slots when a new release arrives. Without rollover, unused slots expire when replaced by the next release and are recorded as discarded. Available inventory, total remaining capacity and capacity not yet released are distinct quantities. A temporary absence of available slots is not necessarily final depletion. Schedule changes must be applied before a fresh run.
+
+Model C is a deterministic research hypothesis conditional on the winning index set. It is not a claim that these are the real platform's winning positions. D is a scheduled probability hypothesis; it should not be interpreted as B under a different name.
+
+## Clock, ordering and reproducibility
+
+Time is represented as integer minutes relative to the configured local start and explicit UTC offset. Interval schedules use half-open ranges `[start, end)`. Advancing `N` minutes processes the population in `[now, now + N)` and moves the cursor to the next boundary. Thus an advance of 5 followed by 30 minutes has the same simulation result as a single advance of 35 minutes, apart from the action log describing how it was requested.
+
+At a boundary the engine applies scheduled feedback changes and quota releases, then publishes reports due at that minute. Background entries for the minute are processed once. A manual entry processes that background first if necessary, then draws against the resulting balance. Repeated manual entries with a zero-minute step share the same population phase; they do not rerun background traffic. A positive manual step advances virtual time after the entry.
+
+A newly generated zero-delay report is visible in the same minute. Its follow-on traffic can begin no earlier than the **next** minute: activation is `publicationMinute + max(1, followDelayMinutes)`. This prevents an instantaneous, recursively expanding same-minute reaction. That activation lasts the configured duration. At or beyond the simulation horizon, unprocessed report publications remain pending.
+
+Pool invariants make accounting inspectable:
+
+- A/C/D: `capacity = wins + available`, and `remaining = available`.
+- B: `capacity = wins + available + discarded + unreleased`; `remaining = capacity − wins − discarded` includes unreleased reserve.
+- Release amounts cannot sum to more than capacity. Reserve not covered by a later release is not promised to become available.
+- Each pool's cumulative entry index includes background and manual entries. Each pool has independent ledgers and named random streams.
+
+The engine reuses the existing seeded generator with separate pool-specific traffic, draw, report, report-delay and manual streams. Background entries use a Poisson arrival process; random wins are sampled using geometric failure gaps within a minute, giving the Bernoulli-process result without storing each failure. An action log plus the initial configuration and seed permits a full replay audit. Artist names, observed dates and the reference screenshot count are confined to data/presets, not engine logic.
+
+## Virtual participants and visible reports
+
+Base traffic is an expected number of **entries**, not a headcount of unique people. Pool participation weights divide that traffic, and time intervals can multiply participation. Background arrival counts are stochastic. A change in entry volume can therefore change win counts even when the probability per eligible entry is unchanged.
+
+A win may produce one visible report with the configured report probability, followed by a configured publication delay. A report can arrive after the entry that generated it, and reports still pending at the simulation's end are not counted as already visible. The simulation's one-report-per-win assumption excludes screenshot duplication and forwarding; raw observed image counts do not automatically satisfy this assumption.
+
+Optional follow-on participation is driven by reports that have actually become visible in the same pool, with its own delay, duration and growth cap. A report in one pool does not automatically multiply demand for every other pool. Changing mechanisms can change reports and hence future participation. This is an endogenous response, not a comparable fixed entry denominator.
+
+The supplied scenarios distinguish a traffic increase, a release schedule, random clustering under fixed probability, report-triggered participation and releases combined with that participation. They are parameter presets, not prewritten winning sequences or explanations certified by the product.
+
+## Demand Shock: the participant layer
+
+Demand Shock changes **who applies, where and when**, independently of the winning mechanism. A configured event, announcement or other external influence is an **exogenous demand shock**. A winning report already generated by the experiment may cause **endogenous herd behavior** in its own pool. These are separate parameters and must not be interpreted as a new lottery mechanism or an automatic increase in winning probability.
+
+Each `demandShocks` entry specifies a unique ID, label, start/end minute, multiplier, mode, enabled flag, targeting and source metadata. Target selectors may use pool IDs, member IDs, group IDs, prize IDs or venues. Values within one selector are alternatives; populated selector dimensions are combined. Member-to-group associations come from configured metadata. Applying a member shock to groups containing that member is an explicit `spreadToGroups` choice; it is not inferred from popularity or the group name.
+
+The rate pipeline is:
+
+1. Baseline pool weights and the activity-wide traffic timetable determine baseline raw arrival rates.
+2. **Growth mode** multiplies the targeted pools' raw rates; untargeted pools retain their baseline rates. Active overlapping multipliers compound. A multiplier below one represents a reduction.
+3. **Redistribution mode** changes targeted demand weights and renormalizes to the total expected raw rate after the growth stage. With no growth shock, it reallocates the existing total rather than adding demand.
+4. The same-pool report-triggered herd multiplier applies separately, after these exogenous stages.
+
+Redistribution preserves an **expected rate**, not an exact realized count in each Poisson sample. Enabling endogenous herd behavior can subsequently change the total. Displayed entries and their denominators must come from the actual simulation, not the configured expectation. Neither stage changes `p`, a probability timetable, winning indices, quota releases or capacity.
+
+Source metadata is part of the assumption record: titles, URLs, dates, notes and evidence status describe the proposed cause and its provenance. The simulator does not verify a source merely because a shock has been configured. Preserve uncertainty when an announcement is known but its magnitude, duration or affected pools are estimates.
+
+Three isolation scenarios help separate explanations:
+
+| Scenario         | Demand shock               | Probability timetable               | Report-triggered herd        |
+| ---------------- | -------------------------- | ----------------------------------- | ---------------------------- |
+| Demand only      | Configured shocks retained | Disabled; Model A fixed probability | Disabled for isolation       |
+| Probability only | Removed                    | Model D timetable retained          | Disabled for isolation       |
+| Combined         | Configured shocks retained | Model D timetable retained          | Preserves the user's setting |
+
+All retain the common baseline traffic, capacities and reporting assumptions. Results name their scenario and underlying model. Sensitivity analysis may vary the targeted shock multiplier without silently raising the pool probability. If herd behavior is enabled in the combined case, its additional feedback is stated explicitly rather than attributed entirely to the exogenous shock.
+
+## The observation reference
+
+The initial reference is the user's observation of approximately **125 winning screenshots** in a Stray Kids SUIATSU chat on **2026-11-28**, concentrated from **15:00 to sometime after 16:00**. This is not independently verified. It is not an official total and is not converted into 125 synthetic winning records.
+
+The user confirmed Japan time (JST, UTC+9). The exact end time remains unknown. A concrete comparison window such as 15:00–16:30 is an editable modeling assumption; other experiments can select another UTC offset. Duplicate images, forwards, multiple pools and reporting delays have not been ruled out. Conclusions should be checked across plausible window and reporting settings.
+
+## Observation records and attachments
+
+A row may contain the actual entry time, publication time, prize, member, venue, invested entries, known wins, outcome classification, source and image hash. Unknown counts and times remain `null`; they do not become zero or one. A screenshot upload stores evidence and does not perform OCR or infer missing facts.
+
+JSON and CSV imports retain the original selected-report nature of the data. Duplicate IDs, explicit duplicate annotations, identical image hashes and forward flags are handled separately, with excluded records retained for auditing. Sharing a timestamp does not itself make two reports duplicates.
+
+Aggregation can use publication time or actual entry time. Local timestamps require the explicitly selected UTC offset; a timestamp containing `Z` or an offset retains that offset. Missing timestamps stay unplaced rather than being assigned to the reference window.
+
+Known entries reported by some chat members are still a **selected sample**, not a complete population denominator. The observation API intentionally returns no population win-rate estimate. Timeline comparison concerns counts and timing, not proof of changes in the true probability of winning.
+
+Images are stored locally in IndexedDB by SHA-256 hash. Supported screenshots are PNG, JPEG and WebP, up to 5 MB each. Metadata exports contain hashes and file names, **not image bytes**; the original browser retains the attachments. Preserve the originals separately when moving evidence between devices.
+
+## Comparing mechanisms
+
+Repeated experiments use the same configured activities, pool capacities and exogenous participation assumptions across the selected models. Separate named random streams prevent a different draw mechanism from silently changing the baseline arrival process. With report-triggered participation enabled, later realized traffic may diverge because the reports differ; that divergence is part of the hypothesis being tested.
+
+The comparison event must be specified before interpreting its frequency. In the fixed half-open publication window `[start, end)`, visible reports must reach the configured minimum. If contrast is enabled, inside-window reports per minute must also be at least `contrastRatio × outside-window reports per minute`, where outside combines the time before and after the window. A zero contrast disables that condition; a positive contrast requires some outside time. This is a fixed-window test, not a search over every possible window. A reference count of 125 is an editable input. A successful match means the simulation met that definition, not that it reproduced the real chat's unique winners.
+
+A peak is the longest consecutive run of minutes with at least the configured positive `peakReportsPerMinute` report count. No qualifying minute gives duration zero; this explicit threshold is a descriptive definition, not a universal detection rule. The result retains duration and start-time histograms.
+
+Frequencies are accompanied by a 95% Wilson interval. Zero observed matches in a finite number of repeats does not prove impossibility. Pool depletion is reported separately from temporary lack of released slots. Actual before/inside/after win ratios use simulated entries as their denominator, whereas visible-report densities use elapsed time.
+
+First-win experiments insert the same ticket budget at different start times into independent copies of a population run. The 64- and 100-ticket cases are comparisons, not guarantees. Manual plans whose last ticket falls outside the simulation horizon are rejected; zero spacing means a same-minute burst after that minute's population phase. No-win trajectories are retained as censored outcomes; the mean first-win position among winners is conditional and does not describe every participant.
+
+Sensitivity experiments vary explicit unknown parameters. A simple planning calculation,
+
+`expected entries ≈ target reports / (win probability × report probability)`,
+
+only describes constant-probability, uncapped, fully observed reporting in expectation. It does not include delay spillover, demand changes, depletion, duplicates or selection bias, and it does not guarantee that the target count will occur.
+
+Batch execution runs in a worker, with progress and cancellation between complete trials; terminating the worker also stops computation. Up to 10,000 requested trials are supported. A comparison or complete sensitivity grid is rejected above a conservative **100 million planned-entry** budget, including repeated independent manual worlds. A second budget caps the complete job at **50 million pool-minutes**, so a very large zero-traffic job is also rejected. Sensitivity grids sum both budgets across all values. A single trajectory is limited to 86,400 minutes (60 days), 200 pools, 200,000 pool-minutes, 10 million expected entries, 20 million realized entries and 100,000 manual entries. These guards reject excessive work without silently reducing trials or entry counts. Cancellation does not modify the interactive population history.
+
+## Implementation and verification
+
+- `dist/engine.js`: the existing probability and seeded-random primitives.
+- `dist/wave-engine.js`: population clock, pool ledgers, arrivals, scheduled decisions, reporting and replay.
+- `dist/wave-demand.js`: targeted exogenous demand shocks, source metadata and rate redistribution; the winning mechanism remains separate.
+- `dist/wave-experiments.js`, `dist/wave-worker.js`: repeated comparisons, sensitivity analysis and worker execution.
+- `dist/wave-ui.js`, `dist/wave-presets.js`, `dist/wave.css`: advanced-mode interface and editable scenario defaults.
+- `dist/wave-observations.js`, `dist/wave-observation-ui.js`: evidence normalization, duplicate audit, time aggregation, local attachments and imports.
+- `tests/wave-*.test.mjs`: engine invariants, experiment statistics, observations and interaction checks.
+
+Run the existing project commands: `npm ci`, then `npm test`. The static application still needs no database, server-side draw endpoint or build step. Automated interaction tests exercise event handlers and state transitions; they are not a claim of pixel-level mobile browser verification.

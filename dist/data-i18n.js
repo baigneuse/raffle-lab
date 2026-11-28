@@ -2,6 +2,7 @@
  * Unknown strings (including manually imported source material) pass through.
  */
 const rows = [
+  ["成员关联格式无效", "メンバーの関連付け形式が無効です", "Invalid member association metadata"],
   ['全员', 'メンバー全員', 'All members'],
   ['NiziU 全员', 'NiziU メンバー全員', 'All NiziU members'],
   ['JO1 全员', 'JO1 メンバー全員', 'All JO1 members'],

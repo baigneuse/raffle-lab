@@ -70,6 +70,22 @@ export function validateCustomEvent(raw, existingEvents = []) {
     ids.add(p.id);
     for (const k of ["prizeName", "member", "venue"]) str(p[k], k);
     p.date = date(p.date, "场次日期");
+    if (
+      p.memberIds !== undefined &&
+      (!Array.isArray(p.memberIds) ||
+        p.memberIds.length > 100 ||
+        p.memberIds.some(
+          (v) => typeof v !== "string" || !v.trim() || v.length > 200,
+        ))
+    )
+      fail("成员关联格式无效");
+    if (p.isGroup !== undefined && typeof p.isGroup !== "boolean")
+      fail("成员关联格式无效");
+    if (
+      p.groupId !== undefined &&
+      (typeof p.groupId !== "string" || p.groupId.length > 200)
+    )
+      fail("成员关联格式无效");
     integer(p.seats, 0, 100000000, "名额");
     finite(p.demandWeight, 0, 100, "需求权重");
     finite(p.prizeShare, 0, 100, "奖项份额");

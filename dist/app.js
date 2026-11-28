@@ -1,3 +1,4 @@
+import { mountWaveLab } from "./wave-ui.js";
 import {
   t,
   getLocale,
@@ -51,6 +52,7 @@ const titles = {
   settings: "概率与模型",
   analysis: "统计实验室",
   sources: "数据与来源",
+  wave: "Wave Lab",
 };
 const models = {
   fixed: "固定概率随机数",
@@ -166,7 +168,10 @@ function field(label, id, value, type = "number", extra = "") {
 function select(label, id, values, value) {
   return `<div class="form-field"><label for="${id}">${t(label)}</label><select id="${id}">${options(values, value)}</select></div>`;
 }
+let waveCleanup = null;
 function render() {
+  waveCleanup?.();
+  waveCleanup = null;
   ensure();
   applyLocaleMetadata();
   const e = event(),
@@ -177,12 +182,21 @@ function render() {
     )
       .map(
         ([id, title], i) =>
-          `<button data-page="${id}" class="${page === id ? "active" : ""}">${icon(["grid", "sliders", "chart", "book"][i])}<span>${t(title)}</span></button>`,
+          `<button data-page="${id}" class="${page === id ? "active" : ""}">${icon(["grid", "sliders", "chart", "book", "chart"][i])}<span>${t(title)}</span></button>`,
       )
       .join(
         "",
-      )}</nav><div class="nav-bottom"><div class="lab-note">${icon("spark")}<strong>${t("让每一种可能，发生。")}</strong>${t("这里没有保底，也没有剧本。")}<br>${t("只有你与概率的一次相遇。")}</div><div class="version"><span>RAFFLE LAB</span><span>v1.0 beta</span></div></div></aside><div class="shell"><header class="topbar"><div class="breadcrumb"><span class="mobile-brand">Raffle Lab</span><span>${t("工作台")}</span>${icon("chevron")}<strong>${t(titles[page])}</strong></div><div class="top-actions"><label class="language-control"><span class="sr-only">${t("界面语言")}</span><select id="language" aria-label="${t("界面语言")}"><option value="zh" ${getLocale() === "zh" ? "selected" : ""}>中文</option><option value="ja" ${getLocale() === "ja" ? "selected" : ""}>日本語</option><option value="en" ${getLocale() === "en" ? "selected" : ""}>English</option></select></label><span class="saved"><i></i>${t("本地自动保存")}</span><span class="avatar">RL</span></div></header><main><div class="page-head"><div><div class="eyebrow">YOUR PERSONAL RAFFLE SANDBOX</div><h1>${t(titles[page])}<span style="color:#a48bdd">.</span></h1><p class="subtitle">${page === "sim" ? t("一次応募，一种可能。亲手体验随机性，不设保底。") : page === "settings" ? t("把未知变成可调整的假设，让每个奖池拥有自己的概率。") : page === "analysis" ? t("用重复实验验证长期行为，让偶然与统计各归其位。") : t("每一项事实都有出处，每一种推测都有标记。")}</p></div><button class="outline" id="export-all">${icon("download")}${t("导出实验")}</button></div>${eventSelector()}${page === "sim" ? simView() : page === "settings" ? settingsView() : page === "analysis" ? analysisView() : sourcesView()}<div class="notice">${icon("info")}<span>${t("独立研究工具 · 所有中奖概率均为模型估计，并非官方公布概率。不代表、预测或破解任何真实平台的抽选机制；模拟不消耗真实シリアル。")}</span></div><footer class="footer"><span>© 2026 Raffle Lab · Made for possibilities.</span><span>${t("真实数据 · 透明假设 · 独立随机")}</span></footer></main></div><input type="file" accept="application/json" id="import-file" class="import-input">`;
+      )}</nav><div class="nav-bottom"><div class="lab-note">${icon("spark")}<strong>${t("让每一种可能，发生。")}</strong>${t("这里没有保底，也没有剧本。")}<br>${t("只有你与概率的一次相遇。")}</div><div class="version"><span>RAFFLE LAB</span><span>v1.0 beta</span></div></div></aside><div class="shell"><header class="topbar"><div class="breadcrumb"><span class="mobile-brand">Raffle Lab</span><span>${t("工作台")}</span>${icon("chevron")}<strong>${t(titles[page])}</strong></div><div class="top-actions"><label class="language-control"><span class="sr-only">${t("界面语言")}</span><select id="language" aria-label="${t("界面语言")}"><option value="zh" ${getLocale() === "zh" ? "selected" : ""}>中文</option><option value="ja" ${getLocale() === "ja" ? "selected" : ""}>日本語</option><option value="en" ${getLocale() === "en" ? "selected" : ""}>English</option></select></label><span class="saved"><i></i>${t("本地自动保存")}</span><span class="avatar">RL</span></div></header><main><div class="page-head"><div><div class="eyebrow">YOUR PERSONAL RAFFLE SANDBOX</div><h1>${t(titles[page])}<span style="color:#a48bdd">.</span></h1><p class="subtitle">${page === "wave" ? t("比较时间机制、参与行为与可见报告，观察波段如何形成。") : page === "sim" ? t("一次応募，一种可能。亲手体验随机性，不设保底。") : page === "settings" ? t("把未知变成可调整的假设，让每个奖池拥有自己的概率。") : page === "analysis" ? t("用重复实验验证长期行为，让偶然与统计各归其位。") : t("每一项事实都有出处，每一种推测都有标记。")}</p></div><button class="outline" id="export-all">${icon("download")}${t("导出实验")}</button></div>${eventSelector()}${page === "wave" ? '<div id="wave-lab"></div>' : page === "sim" ? simView() : page === "settings" ? settingsView() : page === "analysis" ? analysisView() : sourcesView()}<div class="notice">${icon("info")}<span>${t("独立研究工具 · 所有中奖概率均为模型估计，并非官方公布概率。不代表、预测或破解任何真实平台的抽选机制；模拟不消耗真实シリアル。")}</span></div><footer class="footer"><span>© 2026 Raffle Lab · Made for possibilities.</span><span>${t("真实数据 · 透明假设 · 独立随机")}</span></footer></main></div><input type="file" accept="application/json" id="import-file" class="import-input">`;
   bind();
+  if (page === "wave") {
+    document.getElementById("export-all").hidden = true;
+    waveCleanup = mountWaveLab(document.getElementById("wave-lab"), {
+      event: event(),
+      assumptions: assumptions(),
+      locale: getLocale(),
+      onNotify: toast,
+    });
+  }
 }
 function eventSelector() {
   return `<section><div class="section-heading"><h2>${page === "sim" ? '<span class="step">1</span>' : ""}${t("选择活动")}</h2><small>${t("{count} 个真实活动蓝本 · 可扩展", { count: num(events.length) })}</small></div><div class="events" style="${events.length > 2 ? "grid-template-columns:repeat(" + events.length + ",minmax(0,1fr))" : ""}">${events.map((e) => `<button data-event="${esc(e.id)}" class="event ${e.id === event().id ? "selected" : ""}"><div class="album-art ${e.artist === "JO1" ? "where" : e.album === "SUIATSU" ? "suiatsu" : "awake"}"><b>${e.album === "WHERE DO WE GO" ? "WHERE<br>DO WE GO" : esc(e.album)}</b><small>${esc(e.artist)}</small></div><div class="event-info"><div class="event-artist">${esc(e.artist)} · ${e.year}</div><div class="event-title">${esc(e.album)}</div><div class="event-meta"><span>${t("{count} 个奖池", { count: num(e.pools.length) })}</span><span class="tag ${e.id === event().id ? "purple" : ""}">${e.id === event().id ? t("当前选择") : t("切换活动")}</span></div></div>${e.id === event().id ? `<span class="event-check">${icon("check")}</span>` : ""}</button>`).join("")}</div></section>`;
