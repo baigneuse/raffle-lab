@@ -1,4 +1,5 @@
 import { probability, randomSeed } from "./engine.js";
+import { createWaveStorage } from "./wave-storage.js";
 import { translateData } from "./data-i18n.js";
 import {
   normalizeWaveConfig,
@@ -43,7 +44,31 @@ const clockAt = (config, minute) => {
   const date = new Date(Date.parse(config.startDateTime + "Z") + minute * 60000);
   return Number.isFinite(date.valueOf()) ? date.toISOString().slice(0, 19).replace("T", " ") : "";
 };
-const keyFor = (id) => "raffle-wave-v1:" + id;
+// Persist an explicit data schema, never DOM nodes, workers or UI callbacks.
+const durableKeys = ['version','draft','session','selectedPool','metric','scenario','clickMinutes','clickSeconds','timeMode','binMinutes','experimentOptions','dirty','advancedText','draftSeed','trace','memberView','memberRuleSerial','shockEdited'];
+const durableData = runtime => Object.fromEntries(durableKeys.filter(key => runtime[key] !== undefined).map(key => [key,runtime[key]]));
+function restoreSavedWave(runtime, saved, event) {
+  if (!saved) return;
+  if (saved.version !== 1 || !saved.session || !saved.draft) throw Error('Invalid saved Wave record.');
+  const known = new Set(event.pools.map(p => p.id));
+  const config = normalizeWaveConfig(saved.session.config);
+  if (!config.pools.every(p => known.has(p.id)) || !saved.session.actions || saved.session.actions.length > 100000 || !replayWave(saved.session).valid)
+    throw Error('Saved Wave replay validation failed.');
+  const session = migrateWaveState(saved.session, {eventId:event.id,eventLabel:event.album || event.id});
+  let draft, trace, memberView, advancedText = saved.advancedText, dirty = saved.dirty;
+  try { draft = normalizeWaveConfig(saved.draft); }
+  catch { draft = clone(session.config); advancedText = saved.advancedText ?? JSON.stringify(saved.draft,null,2); dirty = true; }
+  try { trace = normalizeTraceSettings(saved.trace,event); } catch { trace = undefined; }
+  try { memberView = normalizeMemberView(saved.memberView,event,config.durationMinutes); }
+  catch { memberView = normalizeMemberView(null,event,config.durationMinutes); }
+  const seconds = Number.isInteger(saved.clickSeconds) && saved.clickSeconds >= 0 && saved.clickSeconds <= 5184000
+    ? saved.clickSeconds : Number.isInteger(saved.clickMinutes) && saved.clickMinutes >= 0 && saved.clickMinutes <= 60 ? saved.clickMinutes * 60 : 60;
+  Object.assign(runtime,durableData(saved),{session,draft,trace,memberView,advancedText,dirty,
+    clickSeconds:seconds,clickMinutes:seconds/60,
+    timeMode:saved.timeMode === 'custom' || ![0,1,5,10,30,60,300].includes(seconds) ? 'custom' : String(seconds),
+    selectedPool:config.pools.some(p => p.id === saved.selectedPool) ? saved.selectedPool : config.pools[0].id,
+    job:null,error:'',results:null,sensitivity:null});
+}
 const defaultsOptions = () => ({
   trials: 1000,
   seed: "wave-comparison",
@@ -92,49 +117,12 @@ export function mountWaveLab(container, context) {
       sensitivity: null,
       observationResult: null,
     };
-    try {
-      const saved = JSON.parse(localStorage.getItem(keyFor(event.id)));
-      if (saved?.version === 1 && saved.session && saved.draft) {
-        const known = new Set(event.pools.map((p) => p.id));
-        const config = normalizeWaveConfig(saved.session.config);
-        if (
-          config.pools.every((p) => known.has(p.id)) &&
-          saved.session.actions?.length <= 100000 &&
-          replayWave(saved.session).valid
-        ) {
-          const restoredSession = migrateWaveState(saved.session, {eventId:event.id, eventLabel:event.album || event.id});
-          let restoredDraft, restoredTrace, restoredMemberView, advancedText = saved.advancedText, dirty = saved.dirty;
-          try { restoredDraft = normalizeWaveConfig(saved.draft); }
-          catch {
-            restoredDraft = clone(restoredSession.config);
-            advancedText = saved.advancedText ?? JSON.stringify(saved.draft, null, 2);
-            dirty = true;
-          }
-          try { restoredTrace = normalizeTraceSettings(saved.trace, event); }
-          catch { restoredTrace = undefined; }
-          try { restoredMemberView = normalizeMemberView(saved.memberView, event, config.durationMinutes); }
-          catch { restoredMemberView = normalizeMemberView(null, event, config.durationMinutes); }
-          const seconds = Number.isInteger(saved.clickSeconds) && saved.clickSeconds >= 0 && saved.clickSeconds <= 5184000
-            ? saved.clickSeconds : Number.isInteger(saved.clickMinutes) && saved.clickMinutes >= 0 && saved.clickMinutes <= 60 ? saved.clickMinutes * 60 : 60;
-          Object.assign(r, saved, {
-            session: restoredSession,
-            trace: restoredTrace,
-            memberView: restoredMemberView,
-            clickSeconds: seconds,
-            clickMinutes: seconds / 60,
-            timeMode: saved.timeMode === "custom" || ![0,1,5,10,30,60,300].includes(seconds) ? "custom" : String(seconds),
-            draft: restoredDraft,
-            advancedText,
-            dirty,
-            selectedPool: config.pools.some(p => p.id === saved.selectedPool) ? saved.selectedPool : config.pools[0].id,
-            job: null,
-            error: "",
-            results: null,
-            sensitivity: null,
-          });
-        }
-      }
-    } catch {}
+    r.persistence = createWaveStorage(event.id, {onStatus: () => r.storageRefresh?.()});
+    r.storageLoading = !r.persistence.ready;
+    if (!r.storageLoading) {
+      try { restoreSavedWave(r,r.persistence.readLocal(),event); }
+      catch (e) { r.storageLoadFailed = true; r.storageRestoreError = e; }
+    }
     runtimes.set(event.id, r);
   }
   r.context = context;
@@ -237,43 +225,60 @@ export function mountWaveLab(container, context) {
       ),
     })[m];
   function save() {
-    try {
-      const {
-        job,
-        traceJob,
-        memberJob,
-        memberJobToken,
-        memberRefresh,
-        memberProgress,
-        memberError,
-        memberResult,
-        memberSensitivity,
-        memberResultConfig,
-        traceJobType,
-        traceRefresh,
-        traceResult,
-        traceRarity,
-        traceProgress,
-        traceError,
-        context,
-        mounted,
-        refresh,
-        results,
-        sensitivity,
-        observationResult,
-        error,
-        ...data
-      } = r;
-      localStorage.setItem(keyFor(event.id), JSON.stringify(data));
-    } catch {
-      notify(
-        tr(
-          "Wave 记录存储空间不足，请导出备份。",
-          "Wave storage is full; export a backup.",
-          "Wave の保存容量が不足しています。バックアップを出力してください。",
-        ),
-      );
-    }
+    if (r.storageLoading || r.storageLoadFailed || r.storageMemoryOnly) return Promise.resolve(false);
+    return r.persistence.save(durableData(r));
+  }
+  function exportBackup() {
+    download('wave-' + event.id + '.json', {type:'raffle-wave',eventId:event.id,...durableData(r)});
+  }
+  function updateStorageStatus() {
+    const host = q('.wave-storage-host');
+    if (!host || r.mounted !== container) return;
+    const status = r.persistence.status;
+    const state = r.storageMemoryOnly || r.storageLoadFailed ? 'error' : r.storageLoading ? 'loading' : status.state;
+    const reasons = {
+      quota: tr('浏览器的可用保存额度不足。','The browser has insufficient storage quota.','ブラウザーの保存可能容量が不足しています。'),
+      blocked: tr('浏览器限制了本地保存权限。','The browser has restricted local storage access.','ブラウザーがローカル保存へのアクセスを制限しています。'),
+      unavailable: tr('当前浏览器无法使用本地保存。','Local persistence is unavailable in this browser.','このブラウザーではローカル保存を利用できません。'),
+      serialization: tr('记录转换失败，尚未写入。','The record could not be serialized and was not written.','記録の変換に失敗したため書き込まれていません。'),
+    };
+    const text = r.storageMemoryOnly
+      ? tr('仅本次页面使用：未覆盖旧记录。关闭前请导出备份。','This page only: existing records were not overwritten. Export before closing.','このページ内のみ利用しています。旧記録は上書きしていません。閉じる前に出力してください。')
+      : r.storageLoadFailed
+      ? `${reasons[status.reason] || ''} ${tr('无法恢复已保存的进度，已暂停自动保存，避免覆盖旧记录。可重试读取，或选择仅本次使用。','Saved progress could not be restored. Autosave is paused to protect existing records. Retry loading, or continue for this visit only.','保存済みの進行を復元できません。旧記録を保護するため自動保存を停止しています。再読込するか、今回のみ利用できます。')}`
+      : state === 'loading'
+      ? tr('正在读取已保存的 Wave 进度…','Loading saved Wave progress…','保存済みの Wave 進行を読み込んでいます…')
+      : state === 'saving'
+      ? tr('正在保存最新进度…','Saving the latest progress…','最新の進行を保存しています…')
+      : state === 'error'
+      ? `${reasons[status.reason] || tr('进度保存失败。','Progress could not be saved.','進行を保存できませんでした。')} ${tr('当前抽选仍在本页，尚未可靠保存；关闭或刷新前请重试或导出备份。','Your current draws remain on this page but are not safely saved. Retry or export before closing or refreshing.','現在の応募はこのページに残っていますが、確実に保存されていません。閉じる・更新する前に再試行または出力してください。')}`
+      : tr('Wave 进度已保存到此浏览器。','Wave progress is saved in this browser.','Wave の進行をこのブラウザーに保存しました。');
+    host.innerHTML = `<div id="wave-storage-status" class="wave-storage-status ${state === 'error' ? 'wave-storage-error' : ''}" data-state="${state}" data-backend="${esc(status.backend || '')}" role="status" aria-live="polite"><span>${esc(text)}</span>${state === 'error' ? `<div class="wave-actions">${!r.storageMemoryOnly ? `<button id="wave-storage-retry" class="secondary">${r.storageLoadFailed ? tr('重试读取','Retry loading','読込を再試行') : tr('重试保存','Retry saving','保存を再試行')}</button>` : ''}${r.storageLoadFailed ? `<button id="wave-storage-memory" class="secondary">${tr('暂不恢复，仅本次使用','Skip recovery for this visit','復元せず今回のみ利用')}</button>` : `<button id="wave-storage-export" class="secondary">${tr('导出当前备份','Export current backup','現在の記録を出力')}</button>`}</div>` : ''}</div>`;
+    q('#wave-storage-retry')?.addEventListener('click', () => {
+      if (r.storageLoadFailed) loadSavedProgress();
+      else { r.persistence.retry(); }
+    });
+    q('#wave-storage-export')?.addEventListener('click',exportBackup);
+    q('#wave-storage-memory')?.addEventListener('click',() => {
+      r.storageMemoryOnly = true; r.storageLoadFailed = false; r.storageLoading = false;
+      updateStorageStatus(); render(); refreshObservationContext();
+    });
+  }
+  function loadSavedProgress() {
+    if (r.storageLoadPromise) return r.storageLoadPromise;
+    r.storageLoading = true; r.storageLoadFailed = false; r.storageRestoreError = null;
+    updateStorageStatus(); render();
+    r.storageLoadPromise = Promise.resolve().then(() => r.persistence.load()).then(saved => {
+      restoreSavedWave(r,saved,event);
+      r.storageLoading = false;
+      save();
+    }).catch(e => {
+      r.storageLoading = false; r.storageLoadFailed = true; r.storageRestoreError = e;
+    }).finally(() => {
+      r.storageLoadPromise = null;
+      r.storageRefresh?.(); r.storageLoaded?.();
+    });
+    return r.storageLoadPromise;
   }
   function error(e) {
     r.error = String(e?.message || e);
@@ -962,6 +967,7 @@ export function mountWaveLab(container, context) {
   function render() {
     if (r.mounted !== container || !container.isConnected) return;
     const main = q(".wave-main");
+    if (r.storageLoading || r.storageLoadFailed) { main.innerHTML = ''; return; }
     main.innerHTML = `${r.error ? `<div class="wave-error" role="alert">${esc(r.error)}</div>` : ""}${configView()}<div class="wave-member-config-host"></div>${manualView()}<div class="wave-trace-host"></div><div class="wave-timeline">${timelineContent()}</div><div class="wave-member-host"></div>${r.session.config.memberWave?.enabled ? `<p class="wave-note">${tr("下方基础对照会排除成员规则与成员行为，仅比较基础 A–D／需求假设。成员轮替及消融请使用上方成员实验区。", "The basic comparisons below exclude member rules and member behavior and isolate the base A–D/demand hypotheses. Use the member section above for rotation and ablations.", "下の基本比較はメンバー規則とメンバー行動を除外し、基本 A〜D・需要仮説のみを比較します。交代・除去実験は上のメンバー実験を使用してください。")}</p>` : ""}${experimentView()}`;
     bind();
     renderWaveTrace(q(".wave-trace-host"), { runtime: r, event, locale, label, save, notify, download });
@@ -1419,23 +1425,7 @@ export function mountWaveLab(container, context) {
         error(e);
       }
     });
-    on("wave-export", () =>
-      download("wave-" + event.id + ".json", {
-        type: "raffle-wave",
-        version: 1,
-        eventId: event.id,
-        draft: r.draft,
-        session: r.session,
-        selectedPool: r.selectedPool,
-        scenario: r.scenario,
-        clickMinutes: r.clickMinutes,
-        clickSeconds: r.clickSeconds,
-        timeMode: r.timeMode,
-        trace: r.trace,
-        memberView: r.memberView,
-        experimentOptions: r.experimentOptions,
-      }),
-    );
+    on("wave-export", exportBackup);
     on("wave-results-export", () =>
       download("wave-statistics-" + event.id + ".json", {
         type: "raffle-wave-statistics",
@@ -1594,9 +1584,10 @@ export function mountWaveLab(container, context) {
     bindTimeline();
   }
   container.innerHTML =
-    '<div class="wave-lab"><div class="wave-main"></div><div class="wave-observe"></div></div>';
+    '<div class="wave-lab"><div class="wave-storage-host"></div><div class="wave-main"></div><div class="wave-observe"></div></div>';
   let observationCleanup = null;
   function refreshObservationContext() {
+    if (r.storageLoading || r.storageLoadFailed || r.mounted !== container) return;
     observationCleanup?.();
     const c = r.session.config;
     observationCleanup = mountObservationPanel(q(".wave-observe"), {
@@ -1615,9 +1606,12 @@ export function mountWaveLab(container, context) {
     });
   }
   r.refresh = render;
-  save();
+  r.storageRefresh = updateStorageStatus;
+  r.storageLoaded = () => { render(); refreshObservationContext(); };
+  updateStorageStatus();
   render();
-  refreshObservationContext();
+  if (r.storageLoading) loadSavedProgress();
+  else { save(); refreshObservationContext(); }
   return () => {
     observationCleanup?.();
     save();
@@ -1626,6 +1620,8 @@ export function mountWaveLab(container, context) {
       r.refresh = null;
       r.traceRefresh = null;
       r.memberRefresh = null;
+      r.storageRefresh = null;
+      r.storageLoaded = null;
     }
   };
 }

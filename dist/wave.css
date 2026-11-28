@@ -418,3 +418,8 @@
     font-size: 12px;
   }
 }
+
+.wave-lab .wave-storage-status {font-size:14px;line-height:1.7;margin-bottom:16px;padding:10px 14px;border:1px solid var(--wave-border);border-radius:10px;background:#fff;color:var(--wave-ink);}
+.wave-lab .wave-storage-error {background:#fff6eb;border-color:#dfbc8e;color:#754c24;}
+.wave-lab .wave-storage-status .wave-actions {margin:10px 0 0;}
+.wave-lab .wave-storage-status button {min-height:44px;white-space:normal;}

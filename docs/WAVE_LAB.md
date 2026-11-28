@@ -19,6 +19,12 @@ The original raffle histories and Wave Lab population histories remain separate.
 
 The initial example includes three pools. The manual entry selector shows the active pool count; **Enable all and restart** immediately applies every pool in the event (53 for SUIATSU). This explicitly starts a new experiment at entry zero. Individual checkbox edits remain pending until **Apply selected pools and restart**; a notice beside the entry selector identifies unapplied changes. Existing JSON parameters are retained when adding pools.
 
+## Saving and recovery
+
+Small Wave records use localStorage. Large records, or writes rejected by localStorage, use IndexedDB when available. The full active world, unapplied draft, manual history and saved timing snapshot remain intact; selecting one pool does not delete an earlier large timing snapshot. The storage layer writes a snapshot of the data and serializes pending database writes so rapid clicks cannot let an older write replace a newer one. It removes only the same activity's old localStorage copy, and only after the IndexedDB transaction commits. Other activities, the basic simulator and observation evidence are not cleared.
+
+The independent save-status panel distinguishes loading, saving, saved and failed. “Configuration applied” means the configuration is running, not that the latest state was persisted. Stored progress is loaded and validated before entry controls become available. A failed restore pauses autosave to protect existing data; retry recovery or explicitly choose temporary use for this page. If both browser stores are unavailable or blocked, progress can remain in memory and be exported as JSON, but does not survive closing or refreshing. Permission, quota and serialization failures are reported separately. A saved status confirms the latest completed write; records still do not sync across devices.
+
 ## Four mechanisms
 
 | Model                    | Winning decision                                                                                                           | Inventory                                                                                                        |
@@ -162,6 +168,7 @@ An explanation of a late first win separates observed changes from possible dist
 
 - `dist/engine.js`: the existing probability and seeded-random primitives.
 - `dist/wave-engine.js`: second clock, pool ledgers, per-entry snapshots, arrivals, scheduled decisions, reporting and replay.
+- `dist/wave-storage.js`: per-activity browser persistence, committed migration and recovery status.
 - `dist/wave-engine-v1.js`: original-engine verification of legacy saves.
 - `dist/wave-trace-analysis.js`, `dist/wave-timing-worker.js`: saved-state timing strategies, trace explanations and repeated timing experiments.
 - `dist/wave-trace-ui.js`: expandable per-entry analysis and timing controls.
@@ -171,4 +178,4 @@ An explanation of a late first win separates observed changes from possible dist
 - `dist/wave-observations.js`, `dist/wave-observation-ui.js`: evidence normalization, duplicate audit, time aggregation, local attachments and imports.
 - `tests/wave-*.test.mjs`: engine invariants, experiment statistics, observations and interaction checks.
 
-Run the existing project commands: `npm ci`, then `npm test`. The static application still needs no database, server-side draw endpoint or build step. Automated interaction tests exercise event handlers and state transitions; they are not a claim of pixel-level mobile browser verification.
+Run the existing project commands: `npm ci`, then `npm test`. The static application still needs no server-side database, draw endpoint or build step. Automated interaction tests exercise event handlers and state transitions; they are not a claim of pixel-level mobile browser verification.

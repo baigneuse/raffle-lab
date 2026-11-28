@@ -12,7 +12,7 @@ An interactive lottery research simulator: choose a pool and submit one simulate
 - One click per entry, immediate simulated results, win/loss counts, first-win position and independent histories for each event × prize × member/group × venue.
 - Four probability configurations: uniform, per prize, per pool, or estimated from expected entry volume.
 - Six actual draw models, reproducible seeds, snapshot-based replay and Monte Carlo experiments in a worker.
-- Browser-local persistence, validated JSON backup/restore and manual activity imports. No database or application backend is required; records do not sync across browsers or devices.
+- Browser-local persistence, validated JSON backup/restore and manual activity imports. No server-side database or application backend is required; records do not sync across browsers or devices.
 
 There is no built-in pity threshold or guaranteed eventual win. The seeded generator supports reproducible research and is not intended for awarding real prizes.
 
@@ -27,6 +27,8 @@ Demand Shock separately models targeted exogenous participation changes and repo
 Each new manual entry preserves its exact decision-time parameters and before/after inventory. Choose a same-second burst or second-based intervals without clearing history, then expand the process analysis to inspect probability changes and compare four 60-ticket timing strategies from the same saved world. Legacy records retain their original data rather than receiving invented trace fields.
 
 Member Wave adds scoped release windows and probability multipliers, explicit group inheritance and venue overrides, and report-driven transfers between members. Compare release, fan-following, random-clustering and mixed rotation hypotheses with repeated trials, component ablations and sensitivity checks. Member timelines separate entries, wins and reports; a higher report count is not automatically a higher win probability or proof of a real backend mechanism.
+
+Wave saves small records in localStorage and moves large records or rejected localStorage writes to IndexedDB when available. Only after the database transaction commits is that activity’s old localStorage copy removed; large timing snapshots and histories are retained. “Configuration applied” describes the running simulation; the separate save-status message confirms persistence. If browser storage is blocked, the page offers recovery or explicitly temporary use with JSON export; export before closing when the latest progress is not saved.
 
 Read [Wave Lab methodology and architecture](docs/WAVE_LAB.md) or the [Japanese guide](docs/WAVE_LAB.ja.md). Settings and simulation records are local to the browser; screenshots are stored locally and are not sent for OCR.
 
