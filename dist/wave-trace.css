@@ -1,0 +1,30 @@
+.wave-lab .wave-time-control { margin-top: 16px; }
+.wave-lab .wave-time-control .wave-field + .wave-field { margin-top: 10px; }
+.wave-lab .wave-time-control select,
+.wave-lab .wave-time-control input { min-height: 44px; }
+.wave-lab .wave-result { min-height: 90px; }
+.wave-lab .wave-trace-panel > summary { font-size: 17px; font-weight: 500; }
+.wave-lab .wave-trace-panel ul { color: #796989; font-size: 14px; line-height: 1.9; padding-left: 22px; }
+.wave-lab .wave-trace-chart-wrap { overflow-x: auto; margin-top: 16px; }
+.wave-lab .wave-trace-chart { display: block; width: 100%; min-width: 550px; }
+.wave-lab .wave-trace-chart text { font-size: 11px; fill: #89769b; }
+.wave-lab .wave-trace-detail { padding: 18px; margin: 18px 0; border: 1px solid var(--wave-border); border-radius: 10px; }
+.wave-lab .wave-trace-detail dl { display: grid; grid-template-columns: minmax(140px, .7fr) minmax(0, 1fr); gap: 12px 20px; font-size: 14px; line-height: 1.7; color: #746084; }
+.wave-lab .wave-trace-detail dt { font-weight: 500; }
+.wave-lab .wave-trace-detail dd { margin: 0; overflow-wrap: anywhere; }
+.wave-lab .wave-trace-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 350px; overflow: auto; font-size: 12px; padding: 12px; background: #f8f5fc; color: #6e5d80; border-radius: 7px; }
+.wave-lab .wave-trace-comparison { border-top: 1px solid var(--wave-border); padding-top: 20px; margin-top: 25px; }
+.wave-lab .wave-trace-options { margin-top: 18px; align-items: end; }
+.wave-lab .wave-trace-options button { min-height: 44px; }
+.wave-lab .wave-trace-panel td { vertical-align: top; }
+.wave-lab #wave-timing-snapshot { overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .wave-lab .wave-trace-detail { padding: 12px; }
+  .wave-lab .wave-trace-detail dl { grid-template-columns: 1fr; gap: 5px; }
+  .wave-lab .wave-trace-detail dd { margin-bottom: 10px; }
+  .wave-lab .wave-trace-options { grid-template-columns: 1fr; }
+  .wave-lab .wave-trace-panel button { min-height: 44px; }
+  .wave-lab .wave-ticketbox { padding: 15px; }
+  .wave-lab .wave-time-control select,
+  .wave-lab .wave-time-control input { font-size: 16px; }
+}

@@ -34,11 +34,11 @@ Model C is a deterministic research hypothesis conditional on the winning index 
 
 ## Clock, ordering and reproducibility
 
-Time is represented as integer minutes relative to the configured local start and explicit UTC offset. Interval schedules use half-open ranges `[start, end)`. Advancing `N` minutes processes the population in `[now, now + N)` and moves the cursor to the next boundary. Thus an advance of 5 followed by 30 minutes has the same simulation result as a single advance of 35 minutes, apart from the action log describing how it was requested.
+The V2 clock stores integer seconds relative to the configured local start and explicit UTC offset. `nowSeconds` is the exact clock; `now` remains minutes for compatibility. Release, probability, traffic and demand schedules are still configured in minutes, and population charts aggregate into minute bins. Interval schedules use half-open ranges `[start, end)`.
 
-At a boundary the engine applies scheduled feedback changes and quota releases, then publishes reports due at that minute. Background entries for the minute are processed once. A manual entry processes that background first if necessary, then draws against the resulting balance. Repeated manual entries with a zero-minute step share the same population phase; they do not rerun background traffic. A positive manual step advances virtual time after the entry.
+Manual entries are decided at the displayed current second. A zero-second interval leaves the clock unchanged and adds no background entries. A positive interval advances the world **after** that manual decision. Background entries in `[oldSecond, targetSecond)` are processed once, and releases and pending reports at the destination boundary are applied before the next manual entry. Advancing 59 seconds and then 1 second produces the same world as advancing 60 seconds once, apart from the requested action log. The controls offer 0, 1, 5, 10, 30, 60 and 300 seconds, a custom interval, and separate 5-minute, 30-minute and 1-hour advance buttons. Changing the click interval does not restart the experiment.
 
-A newly generated zero-delay report is visible in the same minute. Its follow-on traffic can begin no earlier than the **next** minute: activation is `publicationMinute + max(1, followDelayMinutes)`. This prevents an instantaneous, recursively expanding same-minute reaction. That activation lasts the configured duration. At or beyond the simulation horizon, unprocessed report publications remain pending.
+At each processed second, scheduled releases, existing reports and feedback precede the background population phase. New reports with zero delay are visible in the winning second. Follow-on traffic begins at `publicationSecond + max(60, followDelayMinutes × 60)`, preserving the existing minimum one-minute response assumption and preventing instantaneous recursive following. Reports beyond the horizon remain pending. Random arrival processing can skip empty seconds without changing the event order or seeded result.
 
 Pool invariants make accounting inspectable:
 
@@ -47,7 +47,7 @@ Pool invariants make accounting inspectable:
 - Release amounts cannot sum to more than capacity. Reserve not covered by a later release is not promised to become available.
 - Each pool's cumulative entry index includes background and manual entries. Each pool has independent ledgers and named random streams.
 
-The engine reuses the existing seeded generator with separate pool-specific traffic, draw, report, report-delay and manual streams. Background entries use a Poisson arrival process; random wins are sampled using geometric failure gaps within a minute, giving the Bernoulli-process result without storing each failure. An action log plus the initial configuration and seed permits a full replay audit. Artist names, observed dates and the reference screenshot count are confined to data/presets, not engine logic.
+The engine reuses the existing seeded generator with separate pool-specific traffic, draw, report, report-delay and manual streams. Background entries use a Poisson arrival process; random wins are sampled using geometric failure gaps within a processed second, giving the Bernoulli-process result without storing each failure. An action log plus the initial configuration and seed permits a full replay audit. Artist names, observed dates and the reference screenshot count are confined to data/presets, not engine logic.
 
 ## Virtual participants and visible reports
 
@@ -114,7 +114,7 @@ A peak is the longest consecutive run of minutes with at least the configured po
 
 Frequencies are accompanied by a 95% Wilson interval. Zero observed matches in a finite number of repeats does not prove impossibility. Pool depletion is reported separately from temporary lack of released slots. Actual before/inside/after win ratios use simulated entries as their denominator, whereas visible-report densities use elapsed time.
 
-First-win experiments insert the same ticket budget at different start times into independent copies of a population run. The 64- and 100-ticket cases are comparisons, not guarantees. Manual plans whose last ticket falls outside the simulation horizon are rejected; zero spacing means a same-minute burst after that minute's population phase. No-win trajectories are retained as censored outcomes; the mean first-win position among winners is conditional and does not describe every participant.
+First-win experiments insert the same ticket budget at different start times into independent copies of a population run. The 64- and 100-ticket cases are comparisons, not guarantees. Manual plans whose last ticket falls outside the simulation horizon are rejected; zero spacing means a same-second burst with no additional elapsed-time population phase. No-win trajectories are retained as censored outcomes; the mean first-win position among winners is conditional and does not describe every participant.
 
 Sensitivity experiments vary explicit unknown parameters. A simple planning calculation,
 
@@ -124,10 +124,27 @@ only describes constant-probability, uncapped, fully observed reporting in expec
 
 Batch execution runs in a worker, with progress and cancellation between complete trials; terminating the worker also stops computation. Up to 10,000 requested trials are supported. A comparison or complete sensitivity grid is rejected above a conservative **100 million planned-entry** budget, including repeated independent manual worlds. A second budget caps the complete job at **50 million pool-minutes**, so a very large zero-traffic job is also rejected. Sensitivity grids sum both budgets across all values. A single trajectory is limited to 86,400 minutes (60 days), 200 pools, 200,000 pool-minutes, 10 million expected entries, 20 million realized entries and 100,000 manual entries. These guards reject excessive work without silently reducing trials or entry counts. Cancellation does not modify the interactive population history.
 
+## Per-entry traces and timing strategies
+
+Every new manual record is a snapshot taken at the decision, including the global manual index, local timestamp with UTC offset, event and pool IDs/labels, mechanism, engine and parameter versions, prior personal totals, and pool balances before and after the entry. The record also retains background entries and wins accumulated in that pool, the random draw and RNG state transition, or the cumulative entry position used by Model C. Inventory fields distinguish available, unreleased, won and expired slots.
+
+The configured probability and the effective probability are separate: a positive configured probability can have an effective chance of zero when no slots are available. Model C has no per-entry probability; both probability fields are `null` and the position match plus inventory eligibility is shown instead. Later edits never supply missing historical values. V1 saves are validated with their original engine and migrated with their existing history preserved. Older records that lack the new trace remain incomplete rather than being backfilled with current settings. If V1 already processed the current minute's population, migration skips its remaining seconds before resuming V2 arrivals so those competitors are not counted twice.
+
+The expandable process view plots personal entry index against the recorded effective probability and inventory, marks wins and losses, and exposes timestamps and other participants' consumption. A probability plateau therefore describes the actual recorded thresholds, not the current settings projected backward. The immediate post-entry trace is distinct from the current pool balance after an automatic interval has advanced background participants.
+
+A saved scenario captures the **current world**, including inventory, clock, earlier entries, pending reports and active following. The four timing strategies use independent forks of that same snapshot: 60 entries at the same time, 60 with 10-second intervals, 60 with 60-second intervals, and a 30-minute wait followed by 60 at the same time. Results retain actual tickets used, first win within that strategy, total wins, effective probability range and inventory consumed by the user and other participants. Trials with a shortened ticket budget at the horizon are identified; they do not establish a same-budget comparison.
+
+Within each repeated trial the strategies share a future random seed; a different trial uses a different seed while retaining the saved initial conditions. Win-frequency intervals use Wilson bounds. Strategy differences use paired outcomes with bounded-difference Hoeffding intervals and Bonferroni adjustment across the three comparisons against the same-time strategy; this conservative method avoids zero-width certainty when all sampled differences are equal. A truncated ticket budget is excluded from the same-budget difference conclusion. Existing queued reports are retained because their wins already occurred. New random streams change future events only. These experiments estimate outcomes conditional on that saved state and the chosen model, not the real platform's behavior.
+
+An explanation of a late first win separates observed changes from possible distributional influences. It reports the actual probability range before the first win, quota releases, periods with no available inventory and background wins from the trace. For a strictly independent, constant-probability run with no external participation and enough initial inventory for the whole ticket budget, the probability of the first `k − 1` losses is `(1 − p)^(k − 1)`; the probability of a first win **exactly at** `k` is that value multiplied by `p`. These are different events. Other mechanisms use repetitions of the actual action schedule; they do not substitute a constant-probability formula or treat a product of observed path probabilities as an unconditional probability. A single trajectory does not identify a cause.
+
 ## Implementation and verification
 
 - `dist/engine.js`: the existing probability and seeded-random primitives.
-- `dist/wave-engine.js`: population clock, pool ledgers, arrivals, scheduled decisions, reporting and replay.
+- `dist/wave-engine.js`: second clock, pool ledgers, per-entry snapshots, arrivals, scheduled decisions, reporting and replay.
+- `dist/wave-engine-v1.js`: original-engine verification of legacy saves.
+- `dist/wave-trace-analysis.js`, `dist/wave-timing-worker.js`: saved-state timing strategies, trace explanations and repeated timing experiments.
+- `dist/wave-trace-ui.js`: expandable per-entry analysis and timing controls.
 - `dist/wave-demand.js`: targeted exogenous demand shocks, source metadata and rate redistribution; the winning mechanism remains separate.
 - `dist/wave-experiments.js`, `dist/wave-worker.js`: repeated comparisons, sensitivity analysis and worker execution.
 - `dist/wave-ui.js`, `dist/wave-presets.js`, `dist/wave.css`: advanced-mode interface and editable scenario defaults.

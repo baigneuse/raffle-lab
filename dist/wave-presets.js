@@ -60,6 +60,8 @@ export function applyWaveScenario(config, scenario) {
 }
 export function makeWavePreset(event, assumptions = {}, scenario = "random") {
   const config = {
+    eventId: event.id,
+    eventLabel: event.album || event.id,
     startDateTime: "2026-11-28T12:00",
     utcOffsetMinutes: 540,
     durationMinutes: 420,

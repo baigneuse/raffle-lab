@@ -1,4 +1,5 @@
 @import url("./wave-observations.css");
+@import url("./wave-trace.css");
 .wave-lab {
   --wave-border: #e5deef;
   --wave-ink: #59486c;

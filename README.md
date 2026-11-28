@@ -4,7 +4,7 @@ English · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
 An interactive lottery research simulator: choose a pool and submit one simulated entry at a time. **Stray Kids SUIATSU** is the default blueprint; NiziU **AWAKE** and JO1 **WHERE DO WE GO** are also included, with **195 independent pools** in total.
 
-[Open the hosted app](https://raffle-lab-studio.misrandariko.chatgpt.site) · Hosted access follows the site's sharing settings.
+[Open the hosted app](https://raffle-lab-studio.misrandariko.chatgpt.site) · Publicly accessible to anyone with the link.
 
 ## Features
 
@@ -23,6 +23,8 @@ There is no built-in pity threshold or guaranteed eventual win. The seeded gener
 The reference of approximately **125 chat screenshots on November 28, 2026** is a user observation, not a verified winner count. Its end time and time zone are editable assumptions; duplicates, forwards, mixed pools and reporting delays remain possible. Simulated report counts must not be read as actual win probabilities without a population entry denominator.
 
 Demand Shock separately models targeted exogenous participation changes and report-driven same-pool herd behavior. Growth changes raw demand; redistribution reallocates the expected total. Neither automatically raises winning probabilities. Demand-only, probability-only and combined comparisons keep these hypotheses visible.
+
+Each new manual entry preserves its exact decision-time parameters and before/after inventory. Choose a same-second burst or second-based intervals without clearing history, then expand the process analysis to inspect probability changes and compare four 60-ticket timing strategies from the same saved world. Legacy records retain their original data rather than receiving invented trace fields.
 
 Read [Wave Lab methodology and architecture](docs/WAVE_LAB.md) or the [Japanese guide](docs/WAVE_LAB.ja.md). Settings and simulation records are local to the browser; screenshots are stored locally and are not sent for OCR.
 

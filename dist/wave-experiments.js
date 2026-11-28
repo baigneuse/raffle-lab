@@ -433,7 +433,9 @@ function consume(acc, state, target) {
     if (at !== null && at !== undefined && at < state.config.durationMinutes) {
       out.depletedTrials++;
       addHistogram(out.exhaustionHistogram, at);
-      for (let minute = Math.max(0, at); minute < out.byMinute.length; minute++)
+      // Exhaustion timestamps have second precision; this chart bins by minute.
+      // Keep the exact timestamp in exhaustionHistogram above.
+      for (let minute = Math.max(0, Math.floor(at)); minute < out.byMinute.length; minute++)
         out.byMinute[minute]++;
     }
   }

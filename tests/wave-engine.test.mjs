@@ -76,10 +76,11 @@ test("A finite inventories are global across competitors and manual clicks", () 
     "cap",
   );
   s = manualWaveDraw(s, "one", { advanceMinutes: 0 });
-  assert.equal(s.pools.one.wins, 3);
-  assert.equal(s.manual.wins, 0);
-  assert.equal(s.manual.losses, 1);
-  assert.equal(s.pools.one.exhaustedAt, 0);
+  assert.equal(s.pools.one.wins, 1);
+  assert.equal(s.manual.wins, 1);
+  assert.equal(s.manual.losses, 0);
+  assert.equal(s.pools.one.exhaustedAt, null);
+  assert.equal(s.totalEntries, 1, "zero-time entries do not run background traffic");
   const entries = s.series[0].entries;
   s = manualWaveDraw(s, "one", { advanceMinutes: 0 });
   assert.equal(s.series[0].entries, entries + 1);
@@ -88,6 +89,11 @@ test("A finite inventories are global across competitors and manual clicks", () 
   conservation(s);
   s = advanceWave(s, 5);
   assert.equal(s.pools.one.wins, 3);
+  assert.equal(s.manual.wins, 2);
+  assert.ok(s.totalEntries > 2, "elapsed time advances competing participants");
+  s = manualWaveDraw(s, "one", { advanceMinutes: 0 });
+  assert.equal(s.manual.losses, 1, "a competitor consumed the remaining shared slot");
+  conservation(s);
   assert.ok(replayWave(s).valid);
 });
 
@@ -220,7 +226,7 @@ test("publication delay separates actual wins from reports and preserves outside
   let s = manualWaveDraw(createWave(c, "delay"), "one", { advanceMinutes: 0 });
   assert.equal(s.totalWins, 1);
   assert.equal(s.totalReports, 0);
-  assert.equal(s.pendingReports[3].one, 1);
+  assert.equal(s.pendingReports[180].one, 1);
   s = advanceWave(s, 3);
   assert.equal(s.totalReports, 1);
   assert.equal(s.series[3].reports, 1);
@@ -230,7 +236,7 @@ test("publication delay separates actual wins from reports and preserves outside
   assert.equal(s.now, 5);
   assert.equal(s.totalWins, 2);
   assert.equal(s.totalReports, 1);
-  assert.equal(s.pendingReports[6].one, 1);
+  assert.equal(s.pendingReports[360].one, 1);
   assert.equal(summarizeWave(s).pendingReports, 1);
 });
 
@@ -384,7 +390,7 @@ test("valid pool IDs matching Object prototype keys cannot corrupt delayed repor
   let s = manualWaveDraw(createWave(c, "object-key"), "toString", {
     advanceMinutes: 0,
   });
-  assert.equal(s.pendingReports[1].toString, 1);
+  assert.equal(s.pendingReports[60].toString, 1);
   s = advanceWave(s, 1);
   assert.equal(s.totalReports, 1);
   assert.ok(replayWave(s).valid);
