@@ -75,6 +75,105 @@ function occurrenceDate(value) {
 function poolMembers(pool) {
   return Array.isArray(pool.memberIds) ? pool.memberIds : [];
 }
+
+/** Persistent participant preferences. Pool overrides are absolute; otherwise
+ * member/group preference is multiplied by venue preference. These weights never
+ * enter the win decision. No optional field is injected into legacy configs. */
+export function normalizeBaselineDemand(raw, pools) {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    fail("Invalid baseline demand configuration");
+  if (!Array.isArray(pools) || !pools.length) fail("Baseline demand requires pools");
+  const fields = ["enabled", "mode", "memberWeights", "groupWeights", "venueWeights", "poolWeights", "groupCombination"];
+  if (Object.keys(raw).some(key => !fields.includes(key))) fail("Unknown baseline demand field");
+  if (raw.enabled !== undefined && typeof raw.enabled !== "boolean") fail("Invalid baseline demand enabled");
+  const mode = raw.mode ?? "redistribute", groupCombination = raw.groupCombination ?? "mean";
+  if (!["redistribute", "growth"].includes(mode)) fail("Invalid baseline demand mode");
+  if (!["mean", "max", "none"].includes(groupCombination)) fail("Invalid baseline group combination");
+  const result = { enabled: raw.enabled !== false, mode, groupCombination };
+  for (const key of ["memberWeights", "groupWeights", "venueWeights", "poolWeights"]) {
+    const values = raw[key] ?? {};
+    if (!values || typeof values !== "object" || Array.isArray(values) || Object.keys(values).length > 200)
+      fail(`Invalid baseline ${key}`);
+    result[key] = Object.fromEntries(Object.entries(values).map(([id, value]) => {
+      // Preferences for currently deselected pools/members remain in backups and
+      // become active when those pools are selected again. No unknown key can
+      // affect another pool or become an object-prototype property.
+      if (!id || id.length > 160 || BAD_KEYS.has(id)) fail(`Invalid baseline ${key} ID: ${id}`);
+      return [id, num(value, 1, 0, 100, `baseline ${key} weight`)];
+    }));
+  }
+  // Validate composed factors too: a venue multiplier cannot silently bypass the
+  // same bound that applies to an explicit per-pool override.
+  for (const pool of pools) baselineFactor(result, pool);
+  if (result.enabled && mode === "redistribute" &&
+      !pools.some(pool => (pool.weight ?? 1) > 0 && baselineFactor(result, pool) > 0))
+    fail("Baseline redistribution cannot zero every active pool");
+  return result;
+}
+
+function baselineFactor(baseline, pool) {
+  const lookup = (map, key) => Object.hasOwn(map || {}, key) ? map[key] : 1;
+  let factor;
+  if (Object.hasOwn(baseline.poolWeights || {}, pool.id)) {
+    factor = baseline.poolWeights[pool.id];
+  } else {
+    const members = [...new Set(poolMembers(pool))];
+    const memberValues = members.map(id => lookup(baseline.memberWeights, id));
+    let identity = 1;
+    if (pool.isGroup && Object.hasOwn(baseline.groupWeights || {}, pool.groupId))
+      identity = baseline.groupWeights[pool.groupId];
+    else if (members.length && (!pool.isGroup || baseline.groupCombination !== "none"))
+      identity = pool.isGroup && baseline.groupCombination === "max"
+        ? Math.max(...memberValues) : memberValues.reduce((sum, value) => sum + value, 0) / members.length;
+    factor = identity * lookup(baseline.venueWeights, pool.venue);
+  }
+  return num(factor, 1, 0, 100, `baseline composed weight for ${pool.id}`);
+}
+
+/** Shared UI/engine allocation, before shocks or reports. Growth is raw scaling
+ * (values below one reduce arrivals); redistribution keeps the input total. */
+export function baselineDemandRates(config, baseTotal) {
+  if (!config || !Array.isArray(config.pools) || !config.pools.length) fail("Baseline rates require pools");
+  const originalTotalRate = num(baseTotal, config.baseEntriesPerMinute ?? 10, 0, 1e15, "baseline total rate");
+  const baseline = config.baselineDemand;
+  const enabled = baseline?.enabled !== false && baseline !== undefined;
+  const mode = baseline?.mode ?? "redistribute";
+  const originalRates = {}, multipliers = {}, rates = {}, shares = {};
+  const weightSum = config.pools.reduce((sum, pool) => sum + num(pool.weight, 1, 0, 1000000, "pool weight"), 0);
+  let rawTotal = 0;
+  for (const pool of config.pools) {
+    if (BAD_KEYS.has(pool.id)) fail("Invalid pool id");
+    originalRates[pool.id] = weightSum ? originalTotalRate * (pool.weight ?? 1) / weightSum : 0;
+    multipliers[pool.id] = enabled ? baselineFactor(baseline, pool) : 1;
+    rates[pool.id] = originalRates[pool.id] * multipliers[pool.id];
+    rawTotal += rates[pool.id];
+  }
+  if (enabled && mode === "redistribute" && originalTotalRate > 0 && rawTotal === 0)
+    fail("Baseline redistribution cannot zero every active pool");
+  let totalRate = 0;
+  for (const pool of config.pools) {
+    if (enabled && mode === "redistribute" && rawTotal) rates[pool.id] = rates[pool.id] * originalTotalRate / rawTotal;
+    totalRate += rates[pool.id];
+  }
+  for (const pool of config.pools) shares[pool.id] = totalRate ? rates[pool.id] / totalRate : 0;
+  const known = {
+    memberWeights: new Set(config.pools.flatMap(poolMembers)),
+    groupWeights: new Set(config.pools.filter(p => p.isGroup && p.groupId).map(p => p.groupId)),
+    venueWeights: new Set(config.pools.map(p => p.venue).filter(Boolean)),
+    poolWeights: new Set(config.pools.map(p => p.id)),
+  };
+  const inactiveWeights = Object.fromEntries(Object.entries(known).map(([key, ids]) =>
+    [key, Object.keys(baseline?.[key] || {}).filter(id => !ids.has(id))]));
+  return {originalRates, originRates: originalRates, multipliers, rates, shares, originalTotalRate, totalRate, mode, enabled, inactiveWeights};
+}
+
+/** Conservative total-arrival multiplier for experiment/workload budgeting. */
+export function baselineGrowthBound(config) {
+  if (!config.baselineDemand || config.baselineDemand.enabled === false || config.baselineDemand.mode !== "growth") return 1;
+  return Math.max(1, baselineDemandRates(config, 1).totalRate);
+}
+
 function matches(shock, pool) {
   const t = shock.targets;
   if (t.poolIds.length && !t.poolIds.includes(pool.id)) return false;
@@ -253,6 +352,7 @@ export function demandRates(config, minute, poolFollowMultipliers = {}) {
   const baseline =
     num(config.baseEntriesPerMinute, 10, 0, 100000, "entry rate") *
     trafficMultiplier;
+  const baselineAllocation = Object.hasOwn(config, "baselineDemand") ? baselineDemandRates(config, baseline) : null;
   const shocks = config.demandShocks ?? [],
     growthMultipliers = {},
     redistributionMultipliers = {},
@@ -284,14 +384,14 @@ export function demandRates(config, minute, poolFollowMultipliers = {}) {
       ? poolFollowMultipliers[p.id]
       : 1;
     followMultipliers[p.id] = num(follow, 1, 0, 100, "pool follow multiplier");
-    const lambda = totalWeight
+    const lambda = baselineAllocation ? baselineAllocation.rates[p.id] * growth : totalWeight
       ? ((baseline * (p.weight ?? 1)) / totalWeight) * growth
       : 0;
     grownRates[p.id] = lambda;
     grownTotal += lambda;
     redistributedRawTotal += lambda * redistribution;
   }
-  const rates = {},
+  const rates = {}, postShockRates = {},
     shares = {};
   let totalRate = 0;
   // If every redistribution weight is zero, retaining the grown allocation is
@@ -304,6 +404,7 @@ export function demandRates(config, minute, poolFollowMultipliers = {}) {
         redistributedRawTotal
       : 0;
     rates[p.id] = redistributed * followMultipliers[p.id];
+    if (baselineAllocation) postShockRates[p.id] = redistributed;
     totalRate += rates[p.id];
   }
   for (const p of pools) shares[p.id] = totalRate ? rates[p.id] / totalRate : 0;
@@ -317,5 +418,14 @@ export function demandRates(config, minute, poolFollowMultipliers = {}) {
     followMultipliers,
     trafficMultiplier,
     preFollowTotalRate: grownTotal,
+    ...(baselineAllocation ? {
+      originalRates: baselineAllocation.originalRates,
+      baselineRates: baselineAllocation.rates,
+      baselineMultipliers: baselineAllocation.multipliers,
+      baselineTotalRate: baselineAllocation.totalRate,
+      postShockRates,
+      postFollowRates: { ...rates },
+      finalRates: { ...rates },
+    } : {}),
   };
 }

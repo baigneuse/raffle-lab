@@ -1,7 +1,7 @@
 /** Member-level analysis of recorded population events. Report shares are not win probabilities. */
 import { createWave, normalizeWaveConfig, runWave } from './wave-engine.js';
 import { hashSeed } from './engine.js';
-import { shockGrowthBound } from './wave-demand.js';
+import { shockGrowthBound, baselineGrowthBound } from './wave-demand.js';
 import { memberBehaviorGrowthBound } from './wave-member-behavior.js';
 import { wilsonInterval, ExperimentCancelledError } from './wave-experiments.js';
 
@@ -191,6 +191,7 @@ const setSwitches = (config, switches) => {
   return out;
 };
 function withoutDemand(config) {
+  // Permanent baselineDemand is a shared participant assumption, not an ablated shock.
   config.demandShocks = [];
   config.traffic = [];
   if (config.memberWave?.behavior) config.memberWave.behavior.plans = [];
@@ -232,7 +233,7 @@ function growthBound(config) {
   return memberBehaviorGrowthBound({ ...behavior,
     plans: config.memberWave.demandEnabled !== false ? behavior.plans : [],
     followRules: config.memberWave.herdingEnabled !== false ? behavior.followRules : [],
-  });
+  }, {}, { sequential: Object.hasOwn(config, 'baselineDemand') });
 }
 function planComparison(rawConfig, rawOptions = {}) {
   const config = normalizeWaveConfig(rawConfig);
@@ -244,7 +245,7 @@ function planComparison(rawConfig, rawOptions = {}) {
   const worlds = candidates.length * trials;
   const poolMinutes = worlds * config.durationMinutes * config.pools.length;
   const expectedEntries = candidates.reduce((sum,c) => sum + c.config.baseEntriesPerMinute * c.config.durationMinutes *
-    Math.max(1,...c.config.traffic.map(t => t.multiplier)) * shockGrowthBound(c.config.demandShocks,c.config.pools) *
+    Math.max(1,...c.config.traffic.map(t => t.multiplier)) * baselineGrowthBound(c.config) * shockGrowthBound(c.config.demandShocks,c.config.pools) *
     (c.config.follow.enabled ? c.config.follow.maxMultiplier : 1) * growthBound(c.config),0) * trials;
   if (poolMinutes > MEMBER_EXPERIMENT_LIMITS.poolMinutes || expectedEntries > MEMBER_EXPERIMENT_LIMITS.expectedEntries)
     throw new Error('Requested member experiment exceeds the pool-minute or expected-entry budget. Reduce repetitions, pools, duration or traffic; no trials were silently removed.');

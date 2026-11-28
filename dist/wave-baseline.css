@@ -1,0 +1,22 @@
+.wave-lab .wave-baseline-panel { margin-top: 1rem; }
+.wave-lab .wave-baseline-panel > summary { font-size: 1.05rem; font-weight: 650; min-height: 44px; display: list-item; align-content: center; }
+.wave-lab .wave-baseline-panel #wb-content > * { margin-top: 1rem; }
+.wave-lab .wave-baseline-panel details > summary { min-height: 44px; align-content: center; cursor: pointer; }
+.wave-lab .wave-baseline-members { display: grid; grid-template-columns: repeat(auto-fit,minmax(165px,1fr)); gap: 1rem; }
+.wave-lab .wave-baseline-members small { display: block; color: var(--muted,#776c86); margin-top: .4rem; line-height: 1.45; }
+.wave-lab .wave-baseline-panel input:not([type="checkbox"]),
+.wave-lab .wave-baseline-panel select,
+.wave-lab .wave-baseline-panel button { min-height: 44px; font-size: 16px; }
+.wave-lab .wave-baseline-panel .wave-check { min-height: 44px; display: flex; align-items: center; gap: .55rem; }
+.wave-lab .wave-baseline-scroll { overflow-x: auto; max-width: 100%; overscroll-behavior-inline: contain; }
+.wave-lab .wave-baseline-scroll table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .875rem; }
+.wave-lab .wave-baseline-scroll th,.wave-lab .wave-baseline-scroll td { border-bottom: 1px solid var(--border,#e8e1ef); padding: .6rem; text-align: right; }
+.wave-lab .wave-baseline-scroll th:first-child { min-width: 180px; text-align: left; }
+.wave-lab .wave-baseline-scroll tbody th { font-weight: 500; }
+.wave-lab #wb-error[hidden] { display: none; }
+@media(max-width:600px) {
+  .wave-lab .wave-baseline-members { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .8rem; }
+  .wave-lab .wave-baseline-panel .wave-grid { grid-template-columns: 1fr; }
+  .wave-lab #wb-apply { width: 100%; }
+  .wave-lab .wave-baseline-scroll { margin-inline: -.25rem; }
+}

@@ -8,7 +8,7 @@ import {
   runWaveStatePlan,
 } from "./wave-engine.js";
 import { wilsonInterval, ExperimentCancelledError } from "./wave-experiments.js";
-import { shockGrowthBound } from "./wave-demand.js";
+import { shockGrowthBound, baselineGrowthBound } from "./wave-demand.js";
 import { memberBehaviorGrowthBound } from "./wave-member-behavior.js";
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -131,9 +131,9 @@ function assertBudget(config, minutesPerTrial, ticketsPerTrial, trials) {
   const memberGrowth = config.memberWave?.enabled && behavior?.enabled ? memberBehaviorGrowthBound({ ...behavior,
     plans: config.memberWave.demandEnabled !== false ? behavior.plans : [],
     followRules: config.memberWave.herdingEnabled !== false ? behavior.followRules : [],
-  }) : 1;
+  }, {}, { sequential: Object.hasOwn(config, 'baselineDemand') }) : 1;
   const perTrialEntries = config.baseEntriesPerMinute * minutesPerTrial * traffic *
-    shockGrowthBound(config.demandShocks, config.pools) * (config.follow.enabled ? config.follow.maxMultiplier : 1) * memberGrowth;
+    baselineGrowthBound(config) * shockGrowthBound(config.demandShocks, config.pools) * (config.follow.enabled ? config.follow.maxMultiplier : 1) * memberGrowth;
   const perTrialPoolMinutes = minutesPerTrial * config.pools.length;
   const bound = Math.floor(Math.min(
     TIMING_LIMITS.trials,

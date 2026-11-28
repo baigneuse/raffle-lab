@@ -6,6 +6,7 @@ import {
   advanceWave,
   manualWaveDraw,
   replayWave,
+  inspectWaveDemand,
 } from "../dist/wave-engine.js";
 
 const dom = new JSDOM(
@@ -164,6 +165,11 @@ await test("three-language remount preserves current world, manual history and r
     assert.ok($("#wave-draw"));
     assert.equal($("#wave-model").options.length, 4);
     assert.equal($("#wave-scenario").options.length, 5);
+    openBaseline();
+    openShocks();
+    assert.equal(container.querySelectorAll('[data-baseline-member]').length, 8);
+    assert.ok($("#ws-add-members"));
+    assert.deepEqual(stored().session, before, "opening independent editors never migrates a running world");
     if (locale === "en")
       assert.match(container.textContent, /Virtual participants/);
     if (locale === "ja") assert.match(container.textContent, /仮想参加者/);
@@ -314,19 +320,16 @@ await test("Demand Shock editor targets a pool and applies participant growth wi
   const config = sampleConfig({ reportProbability: 0 });
   apply(config, "demand-ui");
   const before = stored().session;
-  change("#wave-shock-dimension", "poolIds");
-  $("#wave-shock-enabled").checked = true;
-  $("#wave-shock-enabled").dispatchEvent(
-    new window.Event("change", { bubbles: true }),
-  );
-  change("#wave-shock-target", config.pools[0].id);
-  change("#wave-shock-mode", "growth");
-  change("#wave-shock-multiplier", 3);
-  change("#wave-shock-start", "2030-04-03T12:00");
-  change("#wave-shock-end", "2030-04-03T12:05");
-  change("#wave-shock-title", "External event hypothesis");
-  change("#wave-shock-source", "https://example.org/evidence");
-  change("#wave-shock-status", "reported");
+  openShocks();
+  click("#ws-add");
+  selectMultiple("#ws-target-poolIds", [config.pools[0].id]);
+  change("#ws-mode", "growth");
+  change("#ws-multiplier", 3);
+  change("#ws-start", "2030-04-03T12:00");
+  change("#ws-end", "2030-04-03T12:05");
+  change("#ws-source-title", "External event hypothesis");
+  change("#ws-source-url", "https://example.org/evidence");
+  change("#ws-evidence", "reported");
   click("#wave-apply");
   const applied = stored().session;
   assert.deepEqual(
@@ -442,6 +445,222 @@ await test("invalid pending JSON cannot reset the running world through enable a
   click("#wave-pools-all-near");
   assert.deepEqual(stored().session, active);
   assert.equal($("#wave-config").value, "{invalid");
+});
+
+function openShocks() {
+  const panel = $("#ws-panel");
+  assert.ok(panel, "Independent multiple-shock editor is mounted");
+  panel.open = true;
+  panel.dispatchEvent(new window.Event("toggle"));
+  assert.ok($("#ws-add"));
+}
+function selectMultiple(selector, values) {
+  const el = $(selector);
+  assert.ok(el);
+  for (const option of el.options) option.selected = values.includes(option.value);
+  el.dispatchEvent(new window.Event("change", {bubbles:true}));
+  assert.equal(errors.length, 0, errors.map(String).join("\n"));
+}
+
+await test("eight members can have independent shock windows without changing the live run or pool probabilities", () => {
+  mount("en");
+  const config = sampleConfig({reportProbability:0});
+  const members = [...new Set(suiatsu.pools.flatMap(p=>p.memberIds))];
+  assert.equal(members.length,8);
+  config.pools = members.map(member => {
+    const p = suiatsu.pools.find(p=>!p.isGroup && p.memberIds.includes(member));
+    return {...config.pools[0],id:p.id,label:member,memberIds:p.memberIds,
+      isGroup:p.isGroup,groupId:p.groupId,venue:p.venue,prizeId:p.prizeId,weight:1};
+  });
+  apply(config,"eight-shock-ui");
+  click("#wave-draw");
+  const live = stored().session;
+  openShocks();
+  click("#ws-add-members");
+  const events = stored().draft.demandShocks;
+  assert.equal(events.length,8);
+  assert.equal(new Set(events.map(e=>e.targets.memberIds[0])).size,8);
+  for (const [i,event] of events.entries()) {
+    change("#ws-event-select",event.id);
+    change("#ws-start",`2030-04-03T12:${String(i).padStart(2,"0")}`);
+    change("#ws-end",`2030-04-03T12:${String(i+5).padStart(2,"0")}`);
+    change("#ws-multiplier",1.5+i/10);
+    // Selecting the next event must capture this unblurred field as well.
+    $("#ws-notes").value=`Member window ${i}`;
+    $("#ws-notes").dispatchEvent(new window.Event("input",{bubbles:true}));
+  }
+  assert.deepEqual(stored().session,live);
+  click("#ws-apply");
+  const session = stored().session;
+  assert.equal(session.manual.count,0);
+  assert.equal(session.config.demandShocks.length,8);
+  for(const [i,event] of session.config.demandShocks.entries()) {
+    assert.equal(event.start,i);
+    assert.equal(event.end,i+5);
+    assert.equal(event.multiplier,1.5+i/10);
+    assert.equal(event.source.notes,`Member window ${i}`);
+  }
+  assert.deepEqual(session.config.pools.map(p=>p.p),config.pools.map(p=>p.p));
+  assert.equal(inspectWaveDemand(session).rates[config.pools[0].id],1.5);
+  assert.equal(inspectWaveDemand(session).rates[config.pools[1].id],1);
+  assert.ok(replayWave(session).valid);
+});
+
+function openBaseline() {
+  const panel = $("#wb-panel");
+  assert.ok(panel, "Independent baseline panel is mounted");
+  panel.open = true;
+  panel.dispatchEvent(new window.Event("toggle"));
+  assert.ok($("#wb-enabled"));
+}
+const memberSample = () => {
+  const c = sampleConfig({baseEntriesPerMinute: 30, reportProbability: 0});
+  c.pools = ["Felix", "Lee Know", "Changbin"].map(member => {
+    const eventPool = suiatsu.pools.find(p => !p.isGroup && p.memberIds.includes(member));
+    return {...c.pools[0], id: eventPool.id, label: eventPool.member,
+      memberIds: eventPool.memberIds, groupId: eventPool.groupId,
+      isGroup: eventPool.isGroup, prizeId: eventPool.prizeId, venue: eventPool.venue,
+      weight: 1};
+  });
+  return c;
+};
+
+await test("independent baseline editor preserves live history and applies fixed total versus raw growth to final rates", () => {
+  mount("en");
+  const config = memberSample();
+  apply(config, "baseline-ui");
+  change("#wave-time-mode", "0");
+  click("#wave-draw");
+  const before = stored().session;
+  openBaseline();
+  assert.equal($("#wm-weight-0"), null, "no second hidden baseline editor");
+  for (const [member, weight] of [["Felix",3],["Lee Know",2.8],["Changbin",1]])
+    change(`[data-baseline-member="${member}"]`, weight);
+  assert.deepEqual(stored().session, before, "draft weights never mutate an active run");
+  assert.equal(stored().draft.pools.length, 3, "editing inactive members does not enable more pools");
+  click("#wave-apply");
+  let session = stored().session;
+  assert.equal(session.manual.count, 0);
+  assert.equal(session.config.baselineDemand.mode, "redistribute");
+  let rates = inspectWaveDemand(session).rates;
+  assert.ok(Math.abs(Object.values(rates).reduce((a,b)=>a+b,0)-30)<1e-10);
+  assert.ok(Math.abs(rates[config.pools[0].id]-30*3/6.8)<1e-10);
+  for (const pool of config.pools) {
+    const displayed = Number($(`[data-current-demand-rate="${pool.id}"]`).textContent.replaceAll(",",""));
+    assert.ok(Math.abs(displayed-rates[pool.id])<0.01, "display uses actual engine rate");
+  }
+  change("#wb-mode", "growth");
+  click("#wb-apply");
+  session = stored().session;
+  rates = inspectWaveDemand(session).rates;
+  assert.deepEqual(config.pools.map(p=>rates[p.id]),[30,28,10]);
+  assert.deepEqual(session.config.pools.map(p=>p.p),config.pools.map(p=>p.p));
+  assert.ok(replayWave(session).valid);
+});
+
+await test("root Apply captures a focused baseline input but later full JSON remains authoritative", () => {
+  mount("en");
+  const config = memberSample();
+  apply(config, "baseline-focused");
+  openBaseline();
+  change("#wb-mode", "growth");
+  const field = $('[data-baseline-member="Felix"]');
+  field.focus();
+  field.value = "4";
+  field.dispatchEvent(new window.Event("input",{bubbles:true}));
+  click("#wave-apply");
+  assert.equal(stored().session.config.baselineDemand.memberWeights.Felix,4);
+  assert.equal(inspectWaveDemand(stored().session).rates[config.pools[0].id],40);
+  const untouched = stored().session;
+  const focused = $('[data-baseline-member="Felix"]');
+  focused.value = "9";
+  focused.dispatchEvent(new window.Event("input",{bubbles:true}));
+  const replacement = memberSample();
+  replacement.baselineDemand={enabled:true,mode:"growth",memberWeights:{Felix:2}};
+  draft(replacement);
+  assert.deepEqual(stored().session,untouched);
+  click("#wave-apply");
+  assert.equal(stored().session.config.baselineDemand.memberWeights.Felix,2);
+  assert.equal(inspectWaveDemand(stored().session).rates[config.pools[0].id],20);
+});
+
+await test("baseline and shock Apply preserve existing delayed and custom follower response curves", () => {
+  mount("en");
+  for (const responseCurve of [
+    {type:"delayed-peak",stepSeconds:30,peakSeconds:90},
+    {type:"custom",points:[{offsetSeconds:0,intensity:0.1},{offsetSeconds:60,intensity:1},{offsetSeconds:180,intensity:0.2}]},
+  ]) {
+    const config=memberSample();
+    config.follow={...config.follow,enabled:true,responseCurve};
+    apply(config,"preserve-follow-"+responseCurve.type);
+    const originalCurve=stored().session.config.follow.responseCurve;
+    openBaseline();
+    change('[data-baseline-member="Felix"]',3);
+    click("#wave-apply");
+    assert.deepEqual(stored().session.config.follow.responseCurve,originalCurve,
+      "baseline form application must retain the independent response envelope");
+    openShocks();
+    click("#ws-add");
+    selectMultiple("#ws-target-poolIds",[config.pools[0].id]);
+    $("#ws-multiplier").focus();
+    $("#ws-multiplier").value="2.5";
+    $("#ws-multiplier").dispatchEvent(new window.Event("input",{bubbles:true}));
+    click("#wave-apply");
+    assert.equal(stored().session.config.demandShocks[0].multiplier,2.5,
+      "global Apply captures the focused shock value without a change event");
+    assert.deepEqual(stored().session.config.follow.responseCurve,originalCurve,
+      "shock form application must retain the independent response envelope");
+    assert.ok(replayWave(stored().session).valid);
+  }
+});
+
+await test("full JSON takes priority over pending shock editor fields on global Apply", () => {
+  mount("en");
+  const config=memberSample();
+  apply(config,"shock-json-priority");
+  openShocks();
+  click("#ws-add");
+  selectMultiple("#ws-target-poolIds",[config.pools[0].id]);
+  change("#ws-multiplier",2);
+  click("#wave-apply");
+  const replacement=JSON.parse(JSON.stringify(stored().session.config));
+  replacement.demandShocks[0].multiplier=4;
+  replacement.demandShocks[0].source.notes="Full JSON remains authoritative";
+  $("#ws-multiplier").value="9";
+  $("#ws-multiplier").dispatchEvent(new window.Event("input",{bubbles:true}));
+  draft(replacement);
+  click("#wave-apply");
+  const current=stored().session.config.demandShocks[0];
+  assert.equal(current.multiplier,4);
+  assert.equal(current.source.notes,"Full JSON remains authoritative");
+});
+
+await test("both panel Apply buttons honor full JSON even when stale focused panel fields are invalid", () => {
+  mount("en");
+  for(const applyButton of ["#wb-apply","#ws-apply"]) {
+    const config=memberSample();
+    config.baselineDemand={enabled:true,mode:"growth",memberWeights:{Felix:3}};
+    config.demandShocks=[{id:"stale-card",enabled:true,start:0,end:5,multiplier:2,
+      mode:"growth",spreadToGroups:false,targets:{poolIds:[config.pools[0].id]}}];
+    apply(config,"panel-json-priority-"+applyButton);
+    openBaseline();
+    openShocks();
+    $('[data-baseline-member="Felix"]').value="101";
+    $('[data-baseline-member="Felix"]').dispatchEvent(new window.Event("input",{bubbles:true}));
+    $("#ws-start").value="";
+    $("#ws-start").dispatchEvent(new window.Event("input",{bubbles:true}));
+    const replacement=JSON.parse(JSON.stringify(stored().session.config));
+    replacement.baselineDemand.memberWeights.Felix=2;
+    replacement.demandShocks=[{...replacement.demandShocks[0],id:"authoritative-json",multiplier:4,start:2,end:7}];
+    draft(replacement);
+    click(applyButton);
+    const current=stored().session.config;
+    assert.equal(current.baselineDemand.memberWeights.Felix,2,applyButton);
+    assert.equal(current.demandShocks.length,1,applyButton);
+    assert.equal(current.demandShocks[0].id,"authoritative-json",applyButton);
+    assert.equal(current.demandShocks[0].multiplier,4,applyButton);
+    assert.equal(current.demandShocks[0].start,2,applyButton);
+  }
 });
 
 test.after(() => {

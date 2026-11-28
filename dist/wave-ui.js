@@ -3,6 +3,8 @@ import { createWaveStorage } from "./wave-storage.js";
 import { createWaveClock } from "./wave-clock.js";
 import { recentActivityTable } from "./wave-recent-ui.js";
 import { renderWaveTimeLab, normalizeTimeView, stopTimeExperiment } from "./wave-time-ui.js";
+import { renderBaselineDemand, normalizeBaselineView } from "./wave-baseline-ui.js";
+import { renderDemandShocks, normalizeShockView } from "./wave-shock-ui.js";
 import { translateData } from "./data-i18n.js";
 import {
   normalizeWaveConfig,
@@ -50,7 +52,7 @@ const clockAt = (config, minute) => {
   return Number.isFinite(date.valueOf()) ? date.toISOString().slice(0, 19).replace("T", " ") : "";
 };
 // Persist an explicit data schema, never DOM nodes, workers or UI callbacks.
-const durableKeys = ['version','draft','session','selectedPool','metric','scenario','clickMinutes','clickSeconds','timeMode','binMinutes','experimentOptions','dirty','advancedText','draftSeed','trace','memberView','memberRuleSerial','shockEdited','timeView','entryScenario','playSpeed'];
+const durableKeys = ['version','draft','session','selectedPool','metric','scenario','clickMinutes','clickSeconds','timeMode','binMinutes','experimentOptions','dirty','advancedText','draftSeed','trace','memberView','memberRuleSerial','baselineView','shockView','timeView','entryScenario','playSpeed'];
 const normalizeEntryGoal = (value, config, count) => value && typeof value === 'object' &&
   Number.isInteger(value.manualStartCount) && value.manualStartCount >= 0 && value.manualStartCount <= count &&
   Number.isInteger(value.tickets) && value.tickets > 0 && value.tickets <= 1000 &&
@@ -73,7 +75,7 @@ function restoreSavedWave(runtime, saved, event) {
   catch { memberView = normalizeMemberView(null,event,config.durationMinutes); }
   const seconds = Number.isInteger(saved.clickSeconds) && saved.clickSeconds >= 0 && saved.clickSeconds <= 5184000
     ? saved.clickSeconds : Number.isInteger(saved.clickMinutes) && saved.clickMinutes >= 0 && saved.clickMinutes <= 60 ? saved.clickMinutes * 60 : 60;
-  Object.assign(runtime,durableData(saved),{session,draft,trace,memberView,advancedText,dirty,timeView:normalizeTimeView(saved.timeView,config),entryScenario:normalizeEntryGoal(saved.entryScenario,config,session.manual.count),
+  Object.assign(runtime,durableData(saved),{session,draft,trace,memberView,baselineView:normalizeBaselineView(saved.baselineView,event),shockView:normalizeShockView(saved.shockView),advancedText,dirty,timeView:normalizeTimeView(saved.timeView,config),entryScenario:normalizeEntryGoal(saved.entryScenario,config,session.manual.count),
     clickSeconds:seconds,clickMinutes:seconds/60,
     timeMode:saved.timeMode === 'custom' || ![0,1,3,5,10,30,60,300].includes(seconds) ? 'custom' : String(seconds),
     selectedPool:config.pools.some(p => p.id === saved.selectedPool) ? saved.selectedPool : config.pools[0].id,
@@ -424,8 +426,10 @@ export function mountWaveLab(container, context) {
         rollover: get("wave-rollover").checked,
       });
       r.draft.traffic = JSON.parse(get("wave-traffic").value);
-      captureShock();
+      r.captureBaselineDraft?.();
+      r.captureShockDraft?.();
       r.draft.follow = {
+        ...r.draft.follow,
         enabled: get("wave-follow").checked,
         growthPerReport: n("wave-growth"),
         delayMinutes: n("wave-follow-delay"),
@@ -579,148 +583,7 @@ export function mountWaveLab(container, context) {
         ["hour", tr("每小时", "Per hour", "1時間あたり")],
       ],
       "minute",
-    )}${input("wave-report", tr("中奖后报告概率（%）", "Winner reporting probability (%)", "当選後の報告確率（%）"), d.reportProbability * 100, "number", 'min="0" max="100" step="1"')}${input("wave-delay-min", tr("最短报告延迟（分钟）", "Minimum report delay (minutes)", "最短報告遅延（分）"), d.reportDelayMin, "number", 'min="0" max="1440" step="1"')}${input("wave-delay-max", tr("最长报告延迟（分钟）", "Maximum report delay (minutes)", "最長報告遅延（分）"), d.reportDelayMax, "number", 'min="0" max="1440" step="1"')}<label class="wave-check"><input id="wave-rollover" type="checkbox" ${d.rollover ? "checked" : ""}>${tr("B 模型：未用名额滚动到下次释放", "Model B: carry unused quota forward", "モデルB：未使用枠を繰り越す")}</label></div><details><summary>${tr("参与变化、报告跟投与释放计划", "Traffic, report-driven demand and release schedules", "応募数の変化・報告による追随・枠解放計画")}</summary><div class="wave-grid">${area("wave-traffic", tr("応募量时间段 JSON：start/end 为距开始的分钟，区间左闭右开", "Traffic JSON: start/end are minutes from start; end is excluded", "応募数JSON：start/endは開始からの分数、endを含まない"), JSON.stringify(d.traffic, null, 2))}<label class="wave-check"><input id="wave-follow" type="checkbox" ${d.follow.enabled ? "checked" : ""}>${tr("已发布中奖消息触发跟投", "Published winning reports trigger follow-on entries", "投稿済み当選報告で追随応募が発生")}</label>${input("wave-growth", tr("每条消息带来的倍率增量", "Multiplier increase per report", "報告1件あたりの倍率増加"), d.follow.growthPerReport, "number", 'min="0" max="100" step="0.01"')}${input("wave-follow-delay", tr("跟投延迟（分钟）", "Follow-on delay (minutes)", "追随開始までの遅延（分）"), d.follow.delayMinutes, "number", 'min="0" max="1440" step="1"')}${input("wave-follow-duration", tr("跟投持续时间（分钟）", "Follow-on duration (minutes)", "追随の継続時間（分）"), d.follow.durationMinutes, "number", 'min="1" max="1440" step="1"')}${input("wave-follow-cap", tr("最高总参与倍率", "Maximum participation multiplier", "参加倍率の上限"), d.follow.maxMultiplier, "number", 'min="1" max="100" step="0.1"')}</div><p class="wave-subtle">${tr("只在消息真正发布后触发跟投；所有事件使用同一秒级时钟，同时刻事件按固定顺序处理。中奖数、报告数与応募量分别记录。", "Follow-on demand begins only after reports are published. All events use one second-based clock and a deterministic order. Wins, reports and entries are recorded separately.", "追随は報告が実際に投稿された後に発生します。すべてのイベントで同じ秒単位の時計と処理順を使い、当選・報告・応募を別々に記録します。")}</p><div class="wave-actions"><button class="secondary" id="wave-sync-release">${tr("让各池在第 180 分钟同步释放", "Synchronize releases at minute 180", "開始180分後に各枠を同時解放")}</button><button class="secondary" id="wave-stagger-release">${tr("各池释放错开 15 分钟", "Stagger pool releases by 15 minutes", "各枠の解放を15分ずつずらす")}</button></div><p class="wave-subtle">${tr("上方按钮只修改草稿。每池完整时间表、中奖序号及独立释放量，可在下方高级 JSON 中编辑。", "These buttons edit the draft only. Edit per-pool probability schedules, winning positions and release amounts in the advanced JSON below.", "上のボタンは下書きのみ変更します。枠別の確率時間表、当選番号、解放数は下の詳細JSONで編集できます。")}</p></details><details><summary>${tr("选择奖池与独立参数（勾选后需应用）", "Select pools and parameters (apply after selecting)", "枠と個別パラメータを選択（選択後に適用）")} · ${d.pools.length}/${event.pools.length}</summary><div class="wave-field wave-filter"><input id="wave-pool-search" type="search" aria-label="${tr("筛选奖池", "Filter pools", "枠を絞り込み")}" placeholder="${tr("搜索成员、奖项或会场", "Search member, prize or venue", "メンバー・賞・会場で検索")}"></div><div class="wave-pool-picker">${event.pools.map((p) => `<label class="wave-check" data-wave-choice="${esc(p.id)}"><input type="checkbox" data-wave-enabled="${esc(p.id)}" ${d.pools.some((x) => x.id === p.id) ? "checked" : ""}><span>${esc(label(p))}</span></label>`).join("")}</div><div class="wave-actions"><button class="secondary" id="wave-pools-all">${tr("启用全部并重新开始", "Enable all and restart", "すべて有効にして最初から開始")}</button><button class="secondary" id="wave-pools-apply">${tr("应用所选并重新开始", "Apply selected pools and restart", "選択した枠を適用して最初から開始")}</button><button class="secondary" id="wave-pools-none">${tr("清空选择（待应用）", "Clear selection (pending)", "選択を解除（未適用）")}</button></div><p class="wave-subtle">${tr("参与份额按权重归一化。初始概率复用基础实验室的估计；这里的编辑仅影响 Wave 实验。", "Participation weights are normalized. Initial probabilities reuse the basic lab estimates; edits here affect only Wave experiments.", "参加比率は重みを正規化します。初期確率には基本ラボの推定を使用し、ここでの変更はWave実験のみに反映します。")}</p><div class="table-wrap"><table><thead><tr><th>${tr("奖池", "Pool", "枠")}</th><th>${tr("基础概率 %", "Base p %", "基本確率 %")}</th><th>${tr("总名额", "Capacity", "総枠数")}</th><th>${tr("参与权重", "Demand weight", "参加の重み")}</th></tr></thead><tbody>${d.pools.map((p) => `<tr data-wave-edit="${esc(p.id)}"><td class="wave-pool-heading">${esc(label(p))}</td><td><input data-field="p" type="number" min="0" max="100" step=".001" value="${(p.p * 100).toFixed(4)}" aria-label="${esc(label(p))} ${tr("概率", "probability", "確率")}"></td><td><input data-field="capacity" type="number" min="0" step="1" value="${p.capacity}" aria-label="${tr("总名额", "Capacity", "総枠数")}"></td><td><input data-field="weight" type="number" min="0" step=".1" value="${p.weight}" aria-label="${tr("参与权重", "Demand weight", "参加の重み")}"></td></tr>`).join("")}</tbody></table></div></details>${demandView()}<details><summary>${tr("高级配置 JSON · 独立奖池时间表", "Advanced JSON · per-pool schedules", "詳細JSON · 枠ごとの時間表")}</summary><p class="wave-subtle">${tr("p 为 0–1；releases 为 {minute,amount}；probabilitySchedule 为 {start,end,p}；winningPositions 为正整数応募序号。时间均是距模拟开始的分钟。修改 JSON 后应用时，将以 JSON 为完整配置。", "p is 0–1; releases use {minute,amount}; probabilitySchedule uses {start,end,p}; winningPositions is an array of positive entry indices. Times are minutes from simulation start. An edited JSON replaces the whole draft on apply.", "pは0〜1、releasesは{minute,amount}、probabilityScheduleは{start,end,p}、winningPositionsは正整数の応募番号です。時刻は開始からの分数です。JSONの編集を適用すると設定全体が置き換わります。")}</p>${area("wave-config", tr("完整配置（可导入其他事件结构）", "Complete configuration", "設定全体"), r.advancedText ?? JSON.stringify(d, null, 2))}</details><div class="wave-actions"><button class="wave-primary" id="wave-apply">${tr("应用配置并重新开始", "Apply configuration and restart", "設定を適用して開始")}</button><button class="secondary" id="wave-repeat">${tr("同种子重跑当前配置", "Restart current config with same seed", "現在の設定・同じシードで再実行")}</button><button class="secondary" id="wave-import">${tr("导入 Wave 备份", "Import Wave backup", "Wave バックアップを読み込む")}</button><input id="wave-import-file" class="hidden" type="file" accept="application/json"></div><div class="wave-status" id="wave-draft-status">${r.dirty ? tr("草稿已修改；当前运行仍使用原始配置。", "Draft changed; the current world still uses its original configuration.", "下書きが変更されました。現在の世界は元の設定で動作しています。") : tr("当前配置已应用。所有结果由模拟算法实际生成。", "Configuration applied. Every outcome is generated by the simulation algorithm.", "設定が適用されています。結果はすべてシミュレーション処理によって生成されます。")}</div></section>`;
-  }
-  function defaultShock() {
-    const d = r.draft,
-      p = d.pools[0];
-    return {
-      id: "demand-1",
-      label: "Demand shock",
-      occurredAt: null,
-      enabled: false,
-      start: Math.min(180, Math.max(0, d.durationMinutes - 1)),
-      end: Math.min(270, d.durationMinutes),
-      multiplier: 3,
-      mode: "growth",
-      spreadToGroups: true,
-      targets: { memberIds: p?.memberIds?.length ? [p.memberIds[0]] : [] },
-      source: {
-        url: "",
-        title: "",
-        evidenceStatus: "assumption",
-        published: null,
-        notes: "",
-      },
-    };
-  }
-  function dimensionValues(dim) {
-    return [
-      ...new Set(
-        event.pools.flatMap((p) =>
-          dim === "poolIds"
-            ? [p.id]
-            : dim === "memberIds"
-              ? p.memberIds || [p.member]
-              : dim === "groupIds"
-                ? p.isGroup
-                  ? [p.groupId]
-                  : []
-                : dim === "prizeIds"
-                  ? [p.prizeId]
-                  : [p.venue],
-        ),
-      ),
-    ].filter(Boolean);
-  }
-  function captureShock() {
-    if (!r.shockEdited) return;
-    const enabled = q("#wave-shock-enabled");
-    if (!enabled) return;
-    const old = r.draft.demandShocks || [];
-    if (!enabled.checked && !old.length) return;
-    const dimension = q("#wave-shock-dimension").value;
-    const startBase = Date.parse(r.draft.startDateTime + "Z"),
-      start =
-        (Date.parse(q("#wave-shock-start").value + "Z") - startBase) / 60000,
-      end = (Date.parse(q("#wave-shock-end").value + "Z") - startBase) / 60000;
-    const shock = {
-      ...(old[0] || defaultShock()),
-      enabled: enabled.checked,
-      occurredAt: q("#wave-shock-occurred").value || null,
-      mode: q("#wave-shock-mode").value,
-      multiplier: Number(q("#wave-shock-multiplier").value),
-      start,
-      end,
-      spreadToGroups: q("#wave-shock-spread").checked,
-      targets: {
-        ...(old[0]?.targets || {}),
-        [dimension]: [q("#wave-shock-target").value],
-      },
-      source: {
-        ...(old[0]?.source || {}),
-        url: q("#wave-shock-source").value.trim(),
-        title: q("#wave-shock-title").value,
-        evidenceStatus: q("#wave-shock-status").value,
-        published: q("#wave-shock-published").value || null,
-        notes: q("#wave-shock-notes").value,
-      },
-    };
-    r.draft.demandShocks = [shock, ...old.slice(1)];
-    r.shockEdited = false;
-  }
-  function demandView() {
-    const d = r.draft,
-      s = d.demandShocks?.[0] || defaultShock(),
-      dim =
-        Object.keys(s.targets).find((k) => s.targets[k]?.length) || "memberIds";
-    const dimensions = [
-      ["memberIds", tr("成员", "Member", "メンバー")],
-      ["groupIds", tr("组合", "Group / unit", "グループ / ユニット")],
-      ["prizeIds", tr("奖项", "Prize", "賞")],
-      ["venues", tr("会场", "Venue", "会場")],
-      ["poolIds", tr("具体奖池", "Specific pool", "特定の枠")],
-    ];
-    return `<details><summary>${tr("Demand Shock · 外部事件驱动需求", "Demand Shock · Event-driven participation", "Demand Shock · 外部イベントによる需要変化")}</summary><p>${tr("需求冲击是参与行为，不是第五种抽奖算法。新闻、争议或曝光只能改变応募量与奖池份额，不会自动修改预设中奖概率。", "A demand shock is participant behavior, not a fifth lottery algorithm. News, controversy or exposure changes entry volumes and pool shares, never automatically changes configured win probability.", "需要ショックは参加行動であり、5つ目の抽選方式ではありません。ニュース・議論・露出は応募量と枠別シェアを変えますが、設定された当選確率を自動変更しません。")}</p><div class="wave-grid"><label class="wave-check"><input id="wave-shock-enabled" type="checkbox" ${s.enabled ? "checked" : ""}>${tr("启用首个需求冲击", "Enable first demand shock", "最初の需要ショックを有効化")}</label>${select(
-      "wave-shock-mode",
-      tr("需求变化方式", "Demand effect", "需要変化の方式"),
-      [
-        [
-          "growth",
-          tr("增加总応募量", "Grow total entries", "応募総量を増やす"),
-        ],
-        [
-          "redistribute",
-          tr(
-            "总量固定，只转移份额",
-            "Fixed total, redistribute shares",
-            "総量を保ち、シェアのみ移す",
-          ),
-        ],
-      ],
-      s.mode,
-    )}${input("wave-shock-multiplier", tr("目标需求倍率", "Target demand multiplier", "対象の需要倍率"), s.multiplier, "number", 'min="0" max="100" step=".1"')}${select("wave-shock-dimension", tr("目标类型", "Target type", "対象の種類"), dimensions, dim)}${select(
-      "wave-shock-target",
-      tr(
-        "目标（需启用对应奖池）",
-        "Target (matching pools must be enabled)",
-        "対象（対応する枠の有効化が必要）",
-      ),
-      dimensionValues(dim).map((v) => [
-        v,
-        dim === "poolIds" ? label(event.pools.find((p) => p.id === v)) : tx(v),
-      ]),
-      s.targets[dim]?.[0],
-    )}${input("wave-shock-occurred", tr("外部事件发生日期时间（如已知）", "External event occurrence, if known", "外部イベントの発生日時（判明時）"), s.occurredAt || "", "datetime-local")}${input("wave-shock-start", tr("冲击开始 · 当地日期时间", "Shock start · local date and time", "ショック開始・現地日時"), isoAt(d, s.start), "datetime-local")}${input("wave-shock-end", tr("冲击结束 · 不包含此时刻", "Shock end · exclusive", "ショック終了・この時刻を含まない"), isoAt(d, s.end), "datetime-local")}<label class="wave-check"><input id="wave-shock-spread" type="checkbox" ${s.spreadToGroups ? "checked" : ""}>${tr("成员冲击传播至包含他的组合", "Propagate a member shock to associated groups", "メンバーのショックを所属ユニットにも適用")}</label>${select(
-      "wave-shock-status",
-      tr("证据状态", "Evidence status", "証拠の状態"),
-      [
-        ["assumption", tr("纯假设", "Assumption only", "仮定のみ")],
-        [
-          "reported",
-          tr(
-            "用户提供，待核验",
-            "User-reported, unverified",
-            "ユーザー報告・未検証",
-          ),
-        ],
-        [
-          "verified",
-          tr("人工核验来源", "Manually verified source", "出典を手動検証済み"),
-        ],
-      ],
-      s.source?.evidenceStatus || "assumption",
-    )}${input("wave-shock-title", tr("事件或来源标题", "Event or source title", "出来事・出典のタイトル"), s.source?.title || "", "text", 'maxlength="1000"')}${input("wave-shock-source", tr("来源网址（可留空）", "Source URL (optional)", "出典URL（任意）"), s.source?.url || "", "url", 'maxlength="2000"')}${input("wave-shock-published", tr("来源发布时间（如已知）", "Source publication time, if known", "出典の公開日時（判明時）"), s.source?.published || "", "text", 'maxlength="100"')}${area("wave-shock-notes", tr("证据备注与未知信息", "Evidence notes and unknowns", "証拠の注記と不明点"), s.source?.notes || "")}</div><div class="wave-actions"><button class="secondary" id="wave-shock-add-pools">${tr("启用匹配的成员／关联组合奖池", "Enable matching member / associated-group pools", "該当メンバー・関連ユニットの枠を有効化")}</button></div><p class="wave-subtle">${tr("简单编辑器修改第一个冲击；多个时间段、多个目标及联合筛选可用高级 JSON 的 demandShocks 数组。增长模式增加目标奖池応募量；重分配模式保持总量。两者均不改 p。", "The simple editor changes the first shock. Use the demandShocks array in advanced JSON for multiple periods, targets and combined filters. Growth raises target entry volume; redistribution preserves total volume. Neither changes p.", "簡易編集では最初のショックを変更します。複数期間・対象・複合条件は詳細JSONのdemandShocks配列を使用します。増加方式は対象の応募量を増やし、再配分方式は総量を保ちます。どちらもpは変えません。")}</p></details>`;
+    )}${input("wave-report", tr("中奖后报告概率（%）", "Winner reporting probability (%)", "当選後の報告確率（%）"), d.reportProbability * 100, "number", 'min="0" max="100" step="1"')}${input("wave-delay-min", tr("最短报告延迟（分钟）", "Minimum report delay (minutes)", "最短報告遅延（分）"), d.reportDelayMin, "number", 'min="0" max="1440" step="1"')}${input("wave-delay-max", tr("最长报告延迟（分钟）", "Maximum report delay (minutes)", "最長報告遅延（分）"), d.reportDelayMax, "number", 'min="0" max="1440" step="1"')}<label class="wave-check"><input id="wave-rollover" type="checkbox" ${d.rollover ? "checked" : ""}>${tr("B 模型：未用名额滚动到下次释放", "Model B: carry unused quota forward", "モデルB：未使用枠を繰り越す")}</label></div><details><summary>${tr("参与变化、报告跟投与释放计划", "Traffic, report-driven demand and release schedules", "応募数の変化・報告による追随・枠解放計画")}</summary><div class="wave-grid">${area("wave-traffic", tr("応募量时间段 JSON：start/end 为距开始的分钟，区间左闭右开", "Traffic JSON: start/end are minutes from start; end is excluded", "応募数JSON：start/endは開始からの分数、endを含まない"), JSON.stringify(d.traffic, null, 2))}<label class="wave-check"><input id="wave-follow" type="checkbox" ${d.follow.enabled ? "checked" : ""}>${tr("已发布中奖消息触发跟投", "Published winning reports trigger follow-on entries", "投稿済み当選報告で追随応募が発生")}</label>${input("wave-growth", tr("每条消息带来的倍率增量", "Multiplier increase per report", "報告1件あたりの倍率増加"), d.follow.growthPerReport, "number", 'min="0" max="100" step="0.01"')}${input("wave-follow-delay", tr("跟投延迟（分钟）", "Follow-on delay (minutes)", "追随開始までの遅延（分）"), d.follow.delayMinutes, "number", 'min="0" max="1440" step="1"')}${input("wave-follow-duration", tr("跟投持续时间（分钟）", "Follow-on duration (minutes)", "追随の継続時間（分）"), d.follow.durationMinutes, "number", 'min="1" max="1440" step="1"')}${input("wave-follow-cap", tr("最高总参与倍率", "Maximum participation multiplier", "参加倍率の上限"), d.follow.maxMultiplier, "number", 'min="1" max="100" step="0.1"')}</div><p class="wave-subtle">${tr("只在消息真正发布后触发跟投；所有事件使用同一秒级时钟，同时刻事件按固定顺序处理。中奖数、报告数与応募量分别记录。", "Follow-on demand begins only after reports are published. All events use one second-based clock and a deterministic order. Wins, reports and entries are recorded separately.", "追随は報告が実際に投稿された後に発生します。すべてのイベントで同じ秒単位の時計と処理順を使い、当選・報告・応募を別々に記録します。")}</p><div class="wave-actions"><button class="secondary" id="wave-sync-release">${tr("让各池在第 180 分钟同步释放", "Synchronize releases at minute 180", "開始180分後に各枠を同時解放")}</button><button class="secondary" id="wave-stagger-release">${tr("各池释放错开 15 分钟", "Stagger pool releases by 15 minutes", "各枠の解放を15分ずつずらす")}</button></div><p class="wave-subtle">${tr("上方按钮只修改草稿。每池完整时间表、中奖序号及独立释放量，可在下方高级 JSON 中编辑。", "These buttons edit the draft only. Edit per-pool probability schedules, winning positions and release amounts in the advanced JSON below.", "上のボタンは下書きのみ変更します。枠別の確率時間表、当選番号、解放数は下の詳細JSONで編集できます。")}</p></details><details><summary>${tr("选择奖池与独立参数（勾选后需应用）", "Select pools and parameters (apply after selecting)", "枠と個別パラメータを選択（選択後に適用）")} · ${d.pools.length}/${event.pools.length}</summary><div class="wave-field wave-filter"><input id="wave-pool-search" type="search" aria-label="${tr("筛选奖池", "Filter pools", "枠を絞り込み")}" placeholder="${tr("搜索成员、奖项或会场", "Search member, prize or venue", "メンバー・賞・会場で検索")}"></div><div class="wave-pool-picker">${event.pools.map((p) => `<label class="wave-check" data-wave-choice="${esc(p.id)}"><input type="checkbox" data-wave-enabled="${esc(p.id)}" ${d.pools.some((x) => x.id === p.id) ? "checked" : ""}><span>${esc(label(p))}</span></label>`).join("")}</div><div class="wave-actions"><button class="secondary" id="wave-pools-all">${tr("启用全部并重新开始", "Enable all and restart", "すべて有効にして最初から開始")}</button><button class="secondary" id="wave-pools-apply">${tr("应用所选并重新开始", "Apply selected pools and restart", "選択した枠を適用して最初から開始")}</button><button class="secondary" id="wave-pools-none">${tr("清空选择（待应用）", "Clear selection (pending)", "選択を解除（未適用）")}</button></div><p class="wave-subtle">${tr("参与份额按权重归一化。初始概率复用基础实验室的估计；这里的编辑仅影响 Wave 实验。", "Participation weights are normalized. Initial probabilities reuse the basic lab estimates; edits here affect only Wave experiments.", "参加比率は重みを正規化します。初期確率には基本ラボの推定を使用し、ここでの変更はWave実験のみに反映します。")}</p><div class="table-wrap"><table><thead><tr><th>${tr("奖池", "Pool", "枠")}</th><th>${tr("基础概率 %", "Base p %", "基本確率 %")}</th><th>${tr("总名额", "Capacity", "総枠数")}</th><th>${tr("参与权重", "Demand weight", "参加の重み")}</th></tr></thead><tbody>${d.pools.map((p) => `<tr data-wave-edit="${esc(p.id)}"><td class="wave-pool-heading">${esc(label(p))}</td><td><input data-field="p" type="number" min="0" max="100" step=".001" value="${(p.p * 100).toFixed(4)}" aria-label="${esc(label(p))} ${tr("概率", "probability", "確率")}"></td><td><input data-field="capacity" type="number" min="0" step="1" value="${p.capacity}" aria-label="${tr("总名额", "Capacity", "総枠数")}"></td><td><input data-field="weight" type="number" min="0" step=".1" value="${p.weight}" aria-label="${tr("参与权重", "Demand weight", "参加の重み")}"></td></tr>`).join("")}</tbody></table></div></details><details><summary>${tr("高级配置 JSON · 独立奖池时间表", "Advanced JSON · per-pool schedules", "詳細JSON · 枠ごとの時間表")}</summary><p class="wave-subtle">${tr("p 为 0–1；releases 为 {minute,amount}；probabilitySchedule 为 {start,end,p}；winningPositions 为正整数応募序号。时间均是距模拟开始的分钟。修改 JSON 后应用时，将以 JSON 为完整配置。", "p is 0–1; releases use {minute,amount}; probabilitySchedule uses {start,end,p}; winningPositions is an array of positive entry indices. Times are minutes from simulation start. An edited JSON replaces the whole draft on apply.", "pは0〜1、releasesは{minute,amount}、probabilityScheduleは{start,end,p}、winningPositionsは正整数の応募番号です。時刻は開始からの分数です。JSONの編集を適用すると設定全体が置き換わります。")}</p>${area("wave-config", tr("完整配置（可导入其他事件结构）", "Complete configuration", "設定全体"), r.advancedText ?? JSON.stringify(d, null, 2))}</details><div class="wave-actions"><button class="wave-primary" id="wave-apply">${tr("应用配置并重新开始", "Apply configuration and restart", "設定を適用して開始")}</button><button class="secondary" id="wave-repeat">${tr("同种子重跑当前配置", "Restart current config with same seed", "現在の設定・同じシードで再実行")}</button><button class="secondary" id="wave-import">${tr("导入 Wave 备份", "Import Wave backup", "Wave バックアップを読み込む")}</button><input id="wave-import-file" class="hidden" type="file" accept="application/json"></div><div class="wave-status" id="wave-draft-status">${r.dirty ? tr("草稿已修改；当前运行仍使用原始配置。", "Draft changed; the current world still uses its original configuration.", "下書きが変更されました。現在の世界は元の設定で動作しています。") : tr("当前配置已应用。所有结果由模拟算法实际生成。", "Configuration applied. Every outcome is generated by the simulation algorithm.", "設定が適用されています。結果はすべてシミュレーション処理によって生成されます。")}</div></section>`;
   }
   function timeControl() {
     const seconds = r.clickSeconds ?? r.clickMinutes * 60;
@@ -768,21 +631,19 @@ export function mountWaveLab(container, context) {
       )}</tbody></table></div><p class="wave-subtle">${tr("显示最近 200 条手动记录；导出包含完整动作与记录。", "Showing the latest 200 manual entries. Export includes all actions and records.", "最新200件の手動応募を表示しています。エクスポートにはすべての操作と履歴を含みます。")}</p></details></section>`;
   }
   function currentDemandTable() {
-    const s = r.session,
-      c = s.config;
-    if (!c.pools.length) return "";
-    let demand;
-    try {
-      demand = inspectWaveDemand(s);
-    } catch {
-      return "";
-    }
-    return `<details><summary>${tr("当前需求、份额与中奖率分开查看", "Inspect demand, shares and win rates separately", "現在の需要・シェア・当選率を区別して見る")}</summary><p class="wave-subtle">${tr("当前需求是每分钟预期応募次数；实际応募为随机到达数。成员冲击或跟投改变需求，基础 p 不随热度自动变化。实际累计中奖率包含此前时段与名额耗尽影响。", "Current demand is expected entries per minute; realized entries are random arrivals. Member shocks and follow-on behavior affect demand, not base p. Cumulative realized win rate includes earlier intervals and inventory exhaustion.", "現在の需要は毎分の期待応募数であり、実際の到着数はランダムです。メンバーのショックや追随は需要を変えますが基本pを変えません。累計の実測当選率には以前の期間や枠枯渇も影響します。")}</p><div class="table-wrap"><table><thead><tr><th>${tr("奖池", "Pool", "枠")}</th><th>${tr("预期応募 / 分", "Expected entries / min", "期待応募 / 分")}</th><th>${tr("归一化份额", "Normalized share", "正規化シェア")}</th><th>${tr("基础 p", "Base p", "基本 p")}</th><th>${tr("实际累计中奖率", "Realized cumulative win rate", "実測累計当選率")}</th><th>${tr("已发布报告", "Published reports", "投稿済み報告")}</th></tr></thead><tbody>${c.pools
-      .map((p) => {
-        const stats = s.pools[p.id];
-        return `<tr data-current-demand-pool="${esc(p.id)}"><td class="wave-pool-heading">${esc(label(p))}</td><td data-current-demand-rate="${esc(p.id)}">${num(demand.rates[p.id])}</td><td>${pct(demand.shares[p.id])}</td><td>${pct(p.p)}</td><td>${stats.entries ? pct(stats.wins / stats.entries) : "—"}</td><td>${num(stats.reports)}</td></tr>`;
-      })
-      .join("")}</tbody></table></div></details>`;
+    const s=r.session,c=s.config;
+    if(!c.pools.length)return '';
+    let demand;try{demand=inspectWaveDemand(s);}catch{return '';}
+    const stages=demand.baselineRates ? [
+      ['originalRates',tr('原始分配','Original allocation','元の配分')],
+      ['baselineRates',tr('基础权重后','After baseline','基礎倍率適用後')],
+      ['postShockRates',tr('冲击后','After shocks','ショック後')],
+      ['postPlannedDemandRates',tr('计划迁移后','After planned shifts','予定移動後')],
+    ]:[];
+    return `<details id="wave-demand-breakdown"><summary>${tr('各奖池最终预计応募次数／分钟','Final expected entries per minute by pool','枠別の最終期待応募数／分')}</summary><p class="wave-subtle">${tr('当前已应用配置，时刻','Applied configuration at','適用済み設定・時刻')} ${esc(clockAt(c,s.now))} · ${tr('合计','Total','合計')} <strong data-current-demand-total>${num(demand.totalRate)}</strong> ${tr('次／分钟','entries/min','応募／分')}。</p><p class="wave-subtle">${tr('原始分配已包含当前时段的人流倍率。基础权重 → Demand Shock → 计划迁移 → 报告跟投分别计算，最终量包含已实际触发的跟投。预计次数是随机応募的期望，不是中奖率。编辑草稿不会改变此表，应用后才生效。','Original allocation includes the current traffic multiplier. Baseline weights, Demand Shock, planned shifts and report following are separate stages. Final rates include following actually triggered in this run. Expected entries are not win probabilities. Draft edits take effect here only after Apply.','元の配分には現在の参加量倍率を含みます。基礎倍率→Demand Shock→予定移動→報告追随を別々に計算し、最終値には実際に発動した追随を含みます。期待応募数は当選確率ではありません。下書きは適用後に反映します。')}</p>${demand.ended||demand.pausedForLegacy?`<p class="wave-note">${demand.ended?tr('模拟已结束，最终応募量为0。中间各列仅展示配置所对应的需求，不再产生新応募。','The simulation has ended: final arrivals are zero. Intermediate columns show configured demand and do not produce new entries.','実験は終了し、最終応募数は0です。途中の列は設定上の需要を示すだけで、新規応募は発生しません。'):tr('旧记录迁移等待期间暂停虚拟応募。中间各列是配置需求，最终量将在等待结束后恢复。','Virtual entries pause during legacy migration catch-up. Intermediate columns show configured demand; final arrivals resume after the pause.','旧記録の移行待ち中は仮想応募を停止します。途中の列は設定上の需要で、待ち時間後に応募を再開します。')}</p>`:''}${!stages.length?`<p class="wave-note">${tr('此旧配置尚未启用独立基础层，保留原有计算顺序；显示实际最终量，不倒填新分层。','This legacy configuration retains its original ordering. Final rates are actual; new stages are not retroactively inferred.','この旧設定は元の計算順を維持しています。実際の最終値を表示し、新しい計算層を履歴に補いません。')}</p>`:''}<div class="table-wrap"><table><thead><tr><th>${tr('奖池','Pool','枠')}</th>${stages.map(([,title])=>`<th>${title}</th>`).join('')}<th>${tr('最终预计／分钟（含跟投）','Final/min (including following)','最終／分（追随込み）')}</th><th>${tr('份额','Share','割合')}</th><th>${tr('基础 p','Base p','基本 p')}</th><th>${tr('实际累计中奖率','Realized cumulative win rate','実測累計当選率')}</th><th>${tr('已发布报告','Published reports','投稿済み報告')}</th></tr></thead><tbody>${c.pools.map(p=>{
+      const stats=s.pools[p.id];
+      return `<tr data-current-demand-pool="${esc(p.id)}"><td class="wave-pool-heading">${esc(label(p))}</td>${stages.map(([key])=>`<td data-demand-stage="${key}">${num(demand[key]?.[p.id]??0)}</td>`).join('')}<td data-current-demand-rate="${esc(p.id)}">${num(demand.rates[p.id])}</td><td>${pct(demand.shares[p.id])}</td><td>${pct(p.p)}</td><td>${stats.entries?pct(stats.wins/stats.entries):'—'}</td><td>${num(stats.reports)}</td></tr>`;
+    }).join('')}</tbody></table></div></details>`;
   }
   function poolComparisonTable(m) {
     const phases = [
@@ -1060,9 +921,14 @@ export function mountWaveLab(container, context) {
     if (r.mounted !== container || !container.isConnected) return;
     const main = q(".wave-main");
     if (r.storageLoading || r.storageLoadFailed) { main.innerHTML = ''; return; }
-    main.innerHTML = `${r.error ? `<div class="wave-error" role="alert">${esc(r.error)}</div>` : ""}${configView()}<div class="wave-member-config-host"></div>${manualView()}<div class="wave-trace-host"></div><div class="wave-time-host"></div><div class="wave-timeline">${timelineContent()}</div><div class="wave-member-host"></div>${r.session.config.memberWave?.enabled ? `<p class="wave-note">${tr("下方基础对照会排除成员规则与成员行为，仅比较基础 A–D／需求假设。成员轮替及消融请使用上方成员实验区。", "The basic comparisons below exclude member rules and member behavior and isolate the base A–D/demand hypotheses. Use the member section above for rotation and ablations.", "下の基本比較はメンバー規則とメンバー行動を除外し、基本 A〜D・需要仮説のみを比較します。交代・除去実験は上のメンバー実験を使用してください。")}</p>` : ""}${experimentView()}`;
+    main.innerHTML = `${r.error ? `<div class="wave-error" role="alert">${esc(r.error)}</div>` : ""}${configView()}<div class="wave-baseline-host"></div><div class="wave-shock-host"></div><div class="wave-member-config-host"></div>${manualView()}<div class="wave-trace-host"></div><div class="wave-time-host"></div><div class="wave-timeline">${timelineContent()}</div><div class="wave-member-host"></div>${r.session.config.memberWave?.enabled ? `<p class="wave-note">${tr("下方基础对照会排除成员规则与成员行为，仅比较基础 A–D／需求假设。成员轮替及消融请使用上方成员实验区。", "The basic comparisons below exclude member rules and member behavior and isolate the base A–D/demand hypotheses. Use the member section above for rotation and ablations.", "下の基本比較はメンバー規則とメンバー行動を除外し、基本 A〜D・需要仮説のみを比較します。交代・除去実験は上のメンバー実験を使用してください。")}</p>` : ""}${experimentView()}`;
     bind();
     renderWaveTrace(q(".wave-trace-host"), { runtime: r, event, locale, label, save, notify, download });
+    const demandPanelContext = {runtime:r,event,locale,label,assumptions,save,
+      editDraft:mutate=>act(()=>{snapshotDraft();mutate(r.draft);r.advancedText=null;r.dirty=true;}),
+      onApply:()=>act(()=>applyDraft())};
+    renderBaselineDemand(q(".wave-baseline-host"), demandPanelContext);
+    renderDemandShocks(q(".wave-shock-host"), demandPanelContext);
     renderMemberConfig(q(".wave-member-config-host"), { runtime: r, event, locale, label, assumptions, save,
       editDraft: (mutate) => act(() => { snapshotDraft(); mutate(r.draft); r.advancedText = null; r.dirty = true; }),
       onApply: () => act(() => applyDraft()),
@@ -1285,7 +1151,6 @@ export function mountWaveLab(container, context) {
       "wave-config",
       () => {
         q("#wave-config").dataset.edited = "true";
-        r.shockEdited = false;
         r.advancedText = q("#wave-config").value;
         changed();
       },
@@ -1308,26 +1173,12 @@ export function mountWaveLab(container, context) {
       "wave-follow-delay",
       "wave-follow-duration",
       "wave-follow-cap",
-      "wave-shock-enabled",
-      "wave-shock-mode",
-      "wave-shock-multiplier",
-      "wave-shock-start",
-      "wave-shock-end",
-      "wave-shock-spread",
-      "wave-shock-occurred",
-      "wave-shock-source",
-      "wave-shock-title",
-      "wave-shock-status",
-      "wave-shock-published",
-      "wave-shock-notes",
-      "wave-shock-target",
     ];
     for (const id of basicIds)
       on(
         id,
         () => {
           try {
-            if (id.startsWith("wave-shock-")) r.shockEdited = true;
             snapshotDraft();
             r.advancedText = null;
             q("#wave-config").value = JSON.stringify(r.draft, null, 2);
@@ -1377,59 +1228,6 @@ export function mountWaveLab(container, context) {
             : "none";
       },
       "input",
-    );
-    on(
-      "wave-shock-dimension",
-      () => {
-        try {
-          snapshotDraft();
-          const dimension = q("#wave-shock-dimension").value;
-          const allValues = dimensionValues(dimension);
-          const shock = r.draft.demandShocks?.[0] || defaultShock();
-          shock.targets = {
-            [dimension]: [allValues[0] || r.draft.pools[0]?.id || ""],
-          };
-          r.draft.demandShocks = [
-            shock,
-            ...(r.draft.demandShocks || []).slice(1),
-          ];
-          r.advancedText = null;
-          r.dirty = true;
-          save();
-          render();
-        } catch (e) {
-          error(e);
-        }
-      },
-      "change",
-    );
-    on("wave-shock-add-pools", () =>
-      act(() => {
-        snapshotDraft();
-        const shock = r.draft.demandShocks?.[0];
-        if (!shock) return;
-        const dim = Object.keys(shock.targets).find(
-            (k) => shock.targets[k]?.length,
-          ),
-          vals = shock.targets[dim] || [];
-        for (const p of event.pools) {
-          const match =
-            dim === "poolIds"
-              ? vals.includes(p.id)
-              : dim === "memberIds"
-                ? (p.memberIds || [p.member]).some((v) => vals.includes(v)) &&
-                  (!p.isGroup || shock.spreadToGroups)
-                : dim === "groupIds"
-                  ? p.isGroup && vals.includes(p.groupId)
-                  : dim === "prizeIds"
-                    ? vals.includes(p.prizeId)
-                    : vals.includes(p.venue);
-          if (match && !r.draft.pools.some((x) => x.id === p.id))
-            r.draft.pools.push(poolWaveConfig(event, p, assumptions));
-        }
-        r.advancedText = null;
-        r.dirty = true;
-      }),
     );
     on(
       "wave-scenario",
@@ -1562,6 +1360,8 @@ export function mountWaveLab(container, context) {
           r.timeMode = [0,1,3,5,10,30,60,300].includes(r.clickSeconds) ? String(r.clickSeconds) : "custom";
           r.trace = nextTrace;
           r.memberView = nextMemberView;
+          r.baselineView = normalizeBaselineView(data.baselineView,event);
+          r.shockView = normalizeShockView(data.shockView);
           r.memberResult = null;
           r.memberSensitivity = null;
           r.traceResult = null;

@@ -169,13 +169,14 @@ export function nextMemberBehaviorBoundary(behavior, state, second) {
   return Number.isFinite(next) ? next : null;
 }
 
-export function memberBehaviorGrowthBound(behavior, flags = {}) {
+export function memberBehaviorGrowthBound(behavior, flags = {}, { sequential = false } = {}) {
   if (!behavior?.enabled) return 1;
-  return 1 + (flags.demandEnabled === false ? 0 : behavior.plans.filter((rule) => rule.enabled && rule.mode === "growth").reduce((sum, rule) => sum + rule.fraction, 0))
-    + (flags.herdingEnabled === false ? 0 : behavior.followRules.filter((rule) => rule.enabled && rule.mode === "growth").reduce((sum, rule) => sum + rule.maxFraction, 0));
+  const planned = flags.demandEnabled === false ? 0 : behavior.plans.filter((rule) => rule.enabled && rule.mode === "growth").reduce((sum, rule) => sum + rule.fraction, 0);
+  const followed = flags.herdingEnabled === false ? 0 : behavior.followRules.filter((rule) => rule.enabled && rule.mode === "growth").reduce((sum, rule) => sum + rule.maxFraction, 0);
+  return sequential ? (1 + planned) * (1 + followed) : 1 + planned + followed;
 }
 
-export function memberBehaviorRates(config, second, inputDemand, state) {
+export function memberBehaviorRates(config, second, inputDemand, state, { phase = "all" } = {}) {
   const behavior = behaviorOf(config);
   if (!behavior) return inputDemand;
   numeric(second, undefined, 0, config.durationMinutes * 60, "rate second", true);
@@ -186,17 +187,18 @@ export function memberBehaviorRates(config, second, inputDemand, state) {
   const baseTotalRate = Object.values(inputRates).reduce((sum, value) => sum + value, 0);
   const rawWeights = Object.fromEntries(pools.map((pool) => {
     const members = [...new Set(pool.memberIds || [])];
-    const popularity = !members.length || (pool.isGroup && behavior.groupAttribution === "separate") ? 1 :
+    const popularity = has(config, "baselineDemand") || !members.length || (pool.isGroup && behavior.groupAttribution === "separate") ? 1 :
       members.reduce((sum, id) => sum + (has(behavior.baseMemberWeights, id) ? behavior.baseMemberWeights[id] : 1), 0) / members.length;
     return [pool.id, inputRates[pool.id] * popularity];
   }));
   const weightSum = Object.values(rawWeights).reduce((sum, value) => sum + value, 0);
   if (baseTotalRate > 0 && weightSum <= 0) fail("Member popularity weights cannot remove all active demand");
-  const weightedRates = Object.fromEntries(pools.map((pool) => [pool.id, weightSum ? rawWeights[pool.id] * baseTotalRate / weightSum : 0]));
+  const weightedRates = has(config, "baselineDemand") ? { ...inputRates } :
+    Object.fromEntries(pools.map((pool) => [pool.id, weightSum ? rawWeights[pool.id] * baseTotalRate / weightSum : 0]));
   const activeEffects = [
-    ...behavior.plans.filter((rule) => config.memberWave.demandEnabled !== false && rule.enabled && second >= rule.start * 60 && second < rule.end * 60)
+    ...behavior.plans.filter((rule) => phase !== "reports" && config.memberWave.demandEnabled !== false && rule.enabled && second >= rule.start * 60 && second < rule.end * 60)
       .map((rule) => ({ ...rule, origin: "plan" })),
-    ...behavior.followRules.filter((rule) => config.memberWave.herdingEnabled !== false && rule.enabled)
+    ...behavior.followRules.filter((rule) => phase !== "plans" && config.memberWave.herdingEnabled !== false && rule.enabled)
       .map((rule) => ({ ...rule, origin: "report", activeReports: state?.active?.[rule.id] || 0,
         fraction: Math.min(rule.maxFraction, (state?.active?.[rule.id] || 0) * rule.fractionPerReport) })),
   ].filter((rule) => rule.fraction > 0);
@@ -261,6 +263,7 @@ export function memberBehaviorRates(config, second, inputDemand, state) {
   const totalRate = Object.values(rates).reduce((sum, value) => sum + value, 0);
   const shares = Object.fromEntries(pools.map((pool) => [pool.id, totalRate ? rates[pool.id] / totalRate : 0]));
   return { ...inputDemand, rates, totalRate, shares,
+    ...(has(config, "baselineDemand") ? { finalRates: { ...rates } } : {}),
     memberBehavior: { baseTotalRate, weightedRates, transferRates, growthRates, transferredRate, growthRate,
       reportFollowRate, reportFollowRates, plannedDemandRate, plannedDemandRates,
       activeReportWeights: { ...(state?.active || {}) }, effects: details } };

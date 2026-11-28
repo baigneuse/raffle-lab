@@ -3,7 +3,7 @@ import { hashSeed } from './engine.js';
 import { createWave, advanceWaveSeconds, createWaveRunner, normalizeWaveConfig, inspectWavePool, inspectWaveRecent } from './wave-engine.js';
 import { ENTRY_MECHANISMS, entryMechanismConfig } from './wave-entry-presets.js';
 import { wilsonInterval, ExperimentCancelledError } from './wave-experiments.js';
-import { shockGrowthBound } from './wave-demand.js';
+import { shockGrowthBound, baselineGrowthBound } from './wave-demand.js';
 import { memberBehaviorGrowthBound } from './wave-member-behavior.js';
 export { ENTRY_MECHANISMS } from './wave-entry-presets.js';
 export const ENTRY_COMPARISON_LIMITS=Object.freeze({trials:10000,tickets:1000,entryTimes:12,poolMinutes:50000000,expectedEntries:100000000,manualEntries:3000000});
@@ -43,9 +43,9 @@ function planComparison(rawConfig,options={}) {
   const poolMinutes=candidates.length*trials*config.pools.length*minutesPerTrial;
   const expectedEntries=candidates.reduce((n,c)=>{
     const v=c.config,b=v.memberWave?.behavior;
-    const memberGrowth=v.memberWave?.enabled&&b?.enabled?memberBehaviorGrowthBound({...b,plans:v.memberWave.demandEnabled!==false?b.plans:[],followRules:v.memberWave.herdingEnabled!==false?b.followRules:[]}):1;
+    const memberGrowth=v.memberWave?.enabled&&b?.enabled?memberBehaviorGrowthBound({...b,plans:v.memberWave.demandEnabled!==false?b.plans:[],followRules:v.memberWave.herdingEnabled!==false?b.followRules:[]},{},{sequential:Object.hasOwn(v,'baselineDemand')}):1;
     const shocks=v.memberWave?.enabled&&!v.memberWave.demandEnabled?[]:v.demandShocks;
-    return n+v.baseEntriesPerMinute*minutesPerTrial*Math.max(1,...v.traffic.map(r=>r.multiplier))*shockGrowthBound(shocks,v.pools)*v.follow.maxMultiplier*memberGrowth;
+    return n+v.baseEntriesPerMinute*minutesPerTrial*Math.max(1,...v.traffic.map(r=>r.multiplier))*baselineGrowthBound(v)*shockGrowthBound(shocks,v.pools)*v.follow.maxMultiplier*memberGrowth;
   },0)*trials;
   const manualEntries=candidates.length*trials*entryMinutes.length*tickets;
   if(poolMinutes>ENTRY_COMPARISON_LIMITS.poolMinutes||expectedEntries>ENTRY_COMPARISON_LIMITS.expectedEntries||manualEntries>ENTRY_COMPARISON_LIMITS.manualEntries)

@@ -1,6 +1,6 @@
 /** Paired Wave Lab experiments. Report counts never substitute for entry denominators. */
 import { normalizeWaveConfig, runWave, runWavePlan } from "./wave-engine.js";
-import { shockGrowthBound } from "./wave-demand.js";
+import { shockGrowthBound, baselineGrowthBound } from "./wave-demand.js";
 
 export const MAX_EXPECTED_EXPERIMENT_ENTRIES = 100_000_000;
 export const MAX_EXPERIMENT_POOL_MINUTES = 50_000_000;
@@ -158,6 +158,7 @@ export function normalizeComparisonOptions(config, raw = {}) {
 export function comparisonCandidates(config, options) {
   // This existing comparison isolates the original A–D mechanisms. Member
   // hierarchy/rotation experiments have their own explicit candidates and ablations.
+  // Top-level baselineDemand remains shared, independent of the member-layer switch.
   if (config.memberWave) config = { ...config, memberWave: { ...config.memberWave, enabled: false } };
   if (!options.scenarios)
     return options.models.map((model) => ({
@@ -239,6 +240,7 @@ export function planComparison(rawConfig, rawOptions = {}) {
     const expectedPerWorld =
       candidate.config.baseEntriesPerMinute *
       weightedMinutes *
+      baselineGrowthBound(candidate.config) *
       demandBound *
       followBound;
     return {

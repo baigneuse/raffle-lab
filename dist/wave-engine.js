@@ -10,6 +10,8 @@ import {
   normalizeDemandShocks,
   demandRates,
   shockGrowthBound,
+  normalizeBaselineDemand,
+  baselineGrowthBound,
 } from "./wave-demand.js";
 import { replayWave as replayLegacyWave } from "./wave-engine-v1.js";
 import { normalizeMemberWave, memberWaveEnabled, compileMemberReleases, memberPoolPolicy } from "./wave-member-rules.js";
@@ -218,6 +220,8 @@ export function normalizeWaveConfig(raw = {}) {
     },
     rollover: raw.rollover !== false,
   };
+  if (raw.baselineDemand !== undefined)
+    config.baselineDemand = normalizeBaselineDemand(raw.baselineDemand, pools);
   if (followRaw.responseCurve !== undefined)
     config.follow.responseCurve = normalizeResponseCurve(followRaw.responseCurve,config.follow.durationMinutes*60);
   if (raw.temporal !== undefined) {
@@ -263,9 +267,11 @@ export function normalizeWaveConfig(raw = {}) {
   const expected =
     config.baseEntriesPerMinute *
     weightedMinutes *
+    baselineGrowthBound(config) *
     (memberWaveEnabled(config) && !config.memberWave.demandEnabled ? 1 : shockGrowthBound(config.demandShocks, config.pools)) *
     (config.follow.enabled && (!memberWaveEnabled(config) || config.memberWave.herdingEnabled) ? config.follow.maxMultiplier : 1) *
-    (memberWaveEnabled(config) ? memberBehaviorGrowthBound(config.memberWave.behavior,config.memberWave) : 1);
+    (memberWaveEnabled(config) ? memberBehaviorGrowthBound(config.memberWave.behavior,config.memberWave,
+      {sequential:has(config,"baselineDemand")}) : 1);
   if (expected > WAVE_LIMITS.expectedEntries)
     fail("Wave workload exceeds 10 million expected applications");
   return config;
@@ -723,12 +729,39 @@ function nextOccupiedSecond(state, poolId, second, rate) {
   return at < state.config.durationMinutes * 60 ? at : null;
 }
 function demandAt(state, second) {
-  const config = state.config, minute = Math.floor(second / 60);
+  const config = state.config, minute = Math.min(config.durationMinutes - 1, Math.floor(second / 60));
   const followMultipliers = Object.fromEntries(config.pools.map((p) => [p.id,
     config.follow.enabled && (!memberWaveEnabled(config) || config.memberWave.herdingEnabled) ? Math.min(config.follow.maxMultiplier,
       1 + Math.max(0, state.followActive[p.id]) * config.follow.growthPerReport) : 1,
   ]));
   const demandConfig = memberWaveEnabled(config) && !config.memberWave.demandEnabled ? {...config,demandShocks:[]} : config;
+  if (has(config, "baselineDemand")) {
+    // Persistent allocation, exogenous demand changes and endogenous report
+    // responses are distinct stages. Retain the historical path below exactly
+    // for old recordings which did not opt in to this configuration.
+    const shockDemand = demandRates(demandConfig, minute);
+    const planned = memberWaveEnabled(config)
+      ? memberBehaviorRates(config, second, shockDemand, state.memberBehavior, {phase: "plans"}) : shockDemand;
+    const followRates = Object.fromEntries(config.pools.map(p => [p.id, planned.rates[p.id] * followMultipliers[p.id]]));
+    const followTotal = Object.values(followRates).reduce((sum, rate) => sum + rate, 0);
+    const baseDemand = {...planned, rates: followRates, totalRate: followTotal,
+      shares: Object.fromEntries(config.pools.map(p => [p.id, followTotal ? followRates[p.id] / followTotal : 0])),
+      followMultipliers, preFollowTotalRate: planned.totalRate,
+      postPlannedDemandRates: {...planned.rates}, postFollowRates: {...followRates}, finalRates: {...followRates}};
+    const reported = memberWaveEnabled(config)
+      ? memberBehaviorRates(config, second, baseDemand, state.memberBehavior, {phase: "reports"}) : baseDemand;
+    const demand = {...reported, finalRates: {...reported.rates}};
+    if (planned.memberBehavior && reported.memberBehavior) {
+      const before = planned.memberBehavior, after = reported.memberBehavior;
+      const addMaps = (key) => Object.fromEntries(config.pools.map(p => [p.id, (before[key]?.[p.id] || 0) + (after[key]?.[p.id] || 0)]));
+      demand.memberBehavior = {...after, baseTotalRate: before.baseTotalRate, weightedRates: before.weightedRates,
+        transferRates: addMaps("transferRates"), growthRates: addMaps("growthRates"),
+        transferredRate: before.transferredRate + after.transferredRate, growthRate: before.growthRate + after.growthRate,
+        plannedDemandRate: before.plannedDemandRate, plannedDemandRates: before.plannedDemandRates,
+        effects: [...before.effects, ...after.effects]};
+    }
+    return {demand, baseDemand, followMultipliers};
+  }
   const baseDemand = demandRates(demandConfig, minute, followMultipliers);
   const demand = memberWaveEnabled(config)
     ? memberBehaviorRates(config,second,baseDemand,state.memberBehavior) : baseDemand;
@@ -742,6 +775,7 @@ export function inspectWaveDemand(state) {
   if (state.nowSeconds >= state.config.durationMinutes*60 || state.nowSeconds < state.populationSkipUntilSeconds) {
     const zeros = Object.fromEntries(state.config.pools.map(p => [p.id,0]));
     return {...demand,rates:zeros,shares:{...zeros},totalRate:0,
+      ...(has(state.config, "baselineDemand") ? {finalRates: {...zeros}} : {}),
       pausedForLegacy:state.nowSeconds < state.populationSkipUntilSeconds,
       ended:state.nowSeconds >= state.config.durationMinutes*60};
   }

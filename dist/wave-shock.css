@@ -1,0 +1,26 @@
+.wave-lab .wave-shock-panel { margin-top: 1rem; }
+.wave-lab .wave-shock-panel > summary { cursor: pointer; min-height: 44px; display: list-item; padding-block: .55rem; }
+.wave-lab .wave-shock-panel button { min-height: 44px; white-space: normal; }
+.wave-lab .wave-shock-panel .wave-grid { align-items: start; }
+.wave-lab .wave-shock-panel input, .wave-lab .wave-shock-panel select, .wave-lab .wave-shock-panel textarea { min-width: 0; max-width: 100%; }
+.wave-lab .wave-shock-panel .ws-targets select { min-height: 108px; width: 100%; }
+.wave-lab .wave-shock-panel .ws-clear-target { align-self: start; margin-top: .35rem; font-size: .83rem; padding: .35rem .65rem; }
+.wave-lab .wave-shock-panel .ws-overview { margin: 1rem 0; max-height: 24rem; overflow: auto; }
+.wave-lab .wave-shock-panel .ws-overview table { min-width: 560px; width: 100%; }
+.wave-lab .wave-shock-panel .ws-overview caption { text-align: start; font-size: .85rem; padding: .4rem; }
+.wave-lab .wave-shock-panel .ws-overview td { vertical-align: top; }
+.wave-lab .wave-shock-panel .ws-overview small { display: block; overflow-wrap: anywhere; font-size: .8rem; margin-top: .25rem; }
+.wave-lab .wave-shock-panel .ws-event-button { color: inherit; background: transparent; border: 1px solid transparent; text-align: start; padding: .35rem; border-radius: 8px; max-width: 20rem; overflow-wrap: anywhere; }
+.wave-lab .wave-shock-panel .ws-selected { background: #f4effb; }
+.wave-lab .wave-shock-panel .ws-event-button[aria-current="true"] { color: #6040ac; border-color: #bba4e2; }
+.wave-lab .wave-shock-panel .ws-editor { margin-block: 1rem; padding-block: .5rem; border-top: 1px solid #e8e0f0; }
+.wave-lab .wave-shock-panel .ws-source { margin-block: 1rem; }
+.wave-lab .wave-shock-panel .ws-source > summary { min-height: 44px; padding-block: .5rem; cursor: pointer; }
+.wave-lab .wave-shock-panel #ws-error[hidden] { display: none; }
+@media (max-width: 600px) {
+  .wave-lab .wave-shock-panel .wave-grid { grid-template-columns: 1fr; }
+  .wave-lab .wave-shock-panel .wave-actions { gap: .5rem; }
+  .wave-lab .wave-shock-panel .wave-actions > button { flex: 1 1 145px; }
+  .wave-lab .wave-shock-panel #ws-apply { width: 100%; }
+  .wave-lab .wave-shock-panel .ws-targets select { font-size: 16px; }
+}
