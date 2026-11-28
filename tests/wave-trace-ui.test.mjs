@@ -174,4 +174,19 @@ await test('a corrupt snapshot backup is rejected before changing the active exp
   assert.match(host.textContent,/Invalid saved timing snapshot/);
 });
 
+await test('member details use the historical policy snapshot after the probability window ends',()=>{
+  const pool={...config().pools[0],memberIds:['member-x'],prizeId:'touch',venue:'east'};
+  apply(config({pools:[pool],memberWave:{enabled:true,releaseEnabled:false,probabilityEnabled:true,rules:[{id:'first-window',kind:'probability',scope:'member',targetIds:['member-x'],start:0,end:1,multiplier:3}]}}));
+  change('#wave-time-mode','60');click('#wave-draw');click('#wave-draw');openTrace();
+  const history=stored().session.manual.history;
+  assert.ok(Math.abs(history[0].effectiveP-.6)<1e-12);assert.equal(history[1].effectiveP,.2);
+  click('[data-trace-detail="1"]');
+  assert.equal($('[data-trace-member-probability]').textContent,'20% × 3');
+  assert.equal($('[data-trace-member-rules]').textContent,'first-window');
+  click('[data-trace-detail="2"]');
+  assert.equal($('[data-trace-member-probability]').textContent,'20% × 1');
+  assert.equal($('[data-trace-member-rules]').textContent,'无');
+  assert.deepEqual(stored().session.manual.history,history);
+});
+
 test.after(()=>{cleanup?.();dom.window.close();delete globalThis.Worker;});

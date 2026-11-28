@@ -156,6 +156,9 @@ export function normalizeComparisonOptions(config, raw = {}) {
 /** Scenario overrides isolate external demand and scheduled probability changes.
  * Pure scenarios suppress report-driven following; combined keeps its configured toggle. */
 export function comparisonCandidates(config, options) {
+  // This existing comparison isolates the original A–D mechanisms. Member
+  // hierarchy/rotation experiments have their own explicit candidates and ablations.
+  if (config.memberWave) config = { ...config, memberWave: { ...config.memberWave, enabled: false } };
   if (!options.scenarios)
     return options.models.map((model) => ({
       id: model,
@@ -525,6 +528,8 @@ function resultFor(plan, accumulators) {
     configSnapshot: clone(config),
     manualPlan: clone(options.manual),
     comparisonMode: options.scenarios ? "demand" : "models",
+    memberLayersExcluded: Boolean(config.memberWave?.enabled),
+    comparisonBasis: "Original A–D mechanisms; member-level rules and behavior are excluded. Use the member experiment for member rotation and ablation tests.",
     models: accumulators.map((a) => finish(a, options)),
     planning,
     notes: [

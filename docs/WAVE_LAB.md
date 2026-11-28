@@ -42,8 +42,8 @@ At each processed second, scheduled releases, existing reports and feedback prec
 
 Pool invariants make accounting inspectable:
 
-- A/C/D: `capacity = wins + available`, and `remaining = available`.
-- B: `capacity = wins + available + discarded + unreleased`; `remaining = capacity − wins − discarded` includes unreleased reserve.
+- A/C/D without member-level release lots: `capacity = wins + available`, and `remaining = available`.
+- B or a pool with member-level release lots: `capacity = wins + available + discarded + unreleased`; `remaining = capacity − wins − discarded` includes unreleased reserve.
 - Release amounts cannot sum to more than capacity. Reserve not covered by a later release is not promised to become available.
 - Each pool's cumulative entry index includes background and manual entries. Each pool has independent ledgers and named random streams.
 
@@ -86,11 +86,31 @@ Three isolation scenarios help separate explanations:
 
 All retain the common baseline traffic, capacities and reporting assumptions. Results name their scenario and underlying model. Sensitivity analysis may vary the targeted shock multiplier without silently raising the pool probability. If herd behavior is enabled in the combined case, its additional feedback is stated explicitly rather than attributed entirely to the exogenous shock.
 
+## Member-level windows and rotation hypotheses
+
+Member Wave is an optional layer on the existing second-based world. It does not replace the original A–D draw mechanisms. Release, probability, exogenous-demand and report-following switches can be enabled independently. Detailed configuration is applied explicitly to a new Wave run.
+
+Rules target the campaign, a member, a prize category or an individual pool. Member and group membership comes from each event's `memberIds`, `isGroup` and `groupId`; the engine contains no artist-specific names. Member rules affect individual pools only, all related pools, or group pools with a stated weight. Venue and prize filters let a member's venues share a timetable or override it independently.
+
+The default scope priority is pool, prize, member, campaign, and the scope order is configurable. Within the same scope, explicit venue/prize filters are more specific. Active probability rules left at the winning priority use the selected maximum, mean or explicit priority rule; they are not silently multiplied or summed. A weighted group rule uses `1 + (multiplier − 1) × groupWeight`; the resulting probability is capped at one. A group belonging to several targeted members still has one draw and one independent capacity ledger.
+
+Member release rules select a complete timetable for each matched pool, replacing its lower-priority release timetable rather than adding another copy of its capacity. Amounts are a count **per matched pool** or a fraction of that pool's capacity; weighted group amounts are rounded down. Same-priority windows become distinct lots. Allocation beyond the pool's capacity is rejected, including overlapping member rules on a group. A lot without rollover expires at its half-open window's end; a rollover lot stays available until awarded. Expired slots are discarded and cannot be awarded again. Untargeted pools keep their existing inventory rules. Related pools do not acquire invented shared capacity.
+
+Member behavior reuses the demand-rate calculation. Baseline member weights change the allocation of the same expected entry total. Transfer plans model exogenous changes of target; report-following rules activate only after an actual report is published and their configured delay elapses. A report can target another member, not only its source pool. Redistribution moves existing expected entries; growth adds expected entries separately. Simultaneous redistributions share a source budget so destination rules cannot spend the same source demand twice. They never modify a draw probability. Group report attribution either splits a report among its members or retains a separate group channel; one report is never counted as a full report for every member.
+
+The member timeline separates realized entries, wins, realized win ratios and published reports from expected demand and policy parameters. Member, venue and prize filters are available. Same-window comparisons also expose reporting assumptions, releases and depletion. More reports can accompany more entries, a different draw threshold, reporting rate or available inventory. These are recorded differences, not a causal verdict from one trajectory.
+
+Rotation comparison tests a predeclared ordered set of windows, including target member, minimum visible reports and minimum report share. A strict lead requires the target to exceed competing members in that window. The four scenarios are scheduled release, fan transfer/following with fixed probability, a fixed-demand/fixed-probability random baseline, and release plus following. Capacities, baseline participation and seeds are shared; available inventory and later endogenous participation may differ because those are the mechanisms being compared. No scenario guarantees three peaks. Frequency estimates describe `P(specified pattern | configured assumptions)` with sampling intervals, not a posterior probability that a model is the real platform. Ablations disable individual configured components; sensitivity grids vary declared unknown inputs while keeping the pattern definition fixed.
+
+Existing V2 states without the extension continue to replay under their recorded inputs. New decision snapshots retain the applicable member policy; member-enabled minute aggregates retain releases, expiration and parameter summaries. Older records missing these fields are not filled from current rules.
+
 ## The observation reference
 
 The initial reference is the user's observation of approximately **125 winning screenshots** in a Stray Kids SUIATSU chat on **2026-11-28**, concentrated from **15:00 to sometime after 16:00**. This is not independently verified. It is not an official total and is not converted into 125 synthetic winning records.
 
 The user confirmed Japan time (JST, UTC+9). The exact end time remains unknown. A concrete comparison window such as 15:00–16:30 is an editable modeling assumption; other experiments can select another UTC offset. Duplicate images, forwards, multiple pools and reporting delays have not been ruled out. Conclusions should be checked across plausible window and reporting settings.
+
+The later member-level report identifies Lee Know as the main subject around 15:00–16:00-plus, HAN around 18:00, and Bang Chan around 20:30–21:00-plus. The approximately 125 images belong to the first reported cluster, not every later window. These are unverified user observations with mixed members, group pools, venues and many losses. Concrete end times, attribution and minimum counts used in experiments remain editable assumptions until evidence is reviewed. The existing ledger retains unknown fields and deduplication status; incomplete reports never supply a complete application denominator.
 
 ## Observation records and attachments
 

@@ -9,6 +9,7 @@ import {
 } from "./wave-engine.js";
 import { wilsonInterval, ExperimentCancelledError } from "./wave-experiments.js";
 import { shockGrowthBound } from "./wave-demand.js";
+import { memberBehaviorGrowthBound } from "./wave-member-behavior.js";
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const integer = (value, min, max, label) => {
@@ -88,7 +89,7 @@ export function analyzeManualTrace(state, { poolId } = {}) {
   const onePool = new Set(records.map((r) => r.poolId)).size === 1;
   const noFork = !(state.actions ?? []).some((action) => action.type === "fork");
   const noExternal = state.config.baseEntriesPerMinute === 0 && !state.config.follow?.enabled;
-  const eligible = complete && onePool && noFork && records.every((r) => r.model === "A") && noExternal &&
+  const eligible = complete && onePool && noFork && !state.config.memberWave?.enabled && records.every((r) => r.model === "A") && noExternal &&
     probabilityRange !== null && probabilityRange.min === probabilityRange.max &&
     records[0].before.available >= records.length && depletedDraws === 0 && releasedBetweenDraws === 0;
   const analytic = {
@@ -126,8 +127,13 @@ function commonOptions(raw = {}) {
 }
 function assertBudget(config, minutesPerTrial, ticketsPerTrial, trials) {
   const traffic = Math.max(1, ...config.traffic.map((row) => row.multiplier));
+  const behavior = config.memberWave?.behavior;
+  const memberGrowth = config.memberWave?.enabled && behavior?.enabled ? memberBehaviorGrowthBound({ ...behavior,
+    plans: config.memberWave.demandEnabled !== false ? behavior.plans : [],
+    followRules: config.memberWave.herdingEnabled !== false ? behavior.followRules : [],
+  }) : 1;
   const perTrialEntries = config.baseEntriesPerMinute * minutesPerTrial * traffic *
-    shockGrowthBound(config.demandShocks, config.pools) * (config.follow.enabled ? config.follow.maxMultiplier : 1);
+    shockGrowthBound(config.demandShocks, config.pools) * (config.follow.enabled ? config.follow.maxMultiplier : 1) * memberGrowth;
   const perTrialPoolMinutes = minutesPerTrial * config.pools.length;
   const bound = Math.floor(Math.min(
     TIMING_LIMITS.trials,

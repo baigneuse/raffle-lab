@@ -1,0 +1,2258 @@
+{
+  "sourceCommit": "f1a019769d3f1a4e0e78fe91bffe0f89ff70e396",
+  "states": [
+    {
+      "version": 2,
+      "config": {
+        "durationMinutes": 8,
+        "eventId": "old-v2",
+        "eventLabel": "Previously saved activity",
+        "startDateTime": "2026-11-28T12:00",
+        "utcOffsetMinutes": 540,
+        "model": "A",
+        "pools": [
+          {
+            "id": "a",
+            "memberIds": [
+              "A"
+            ],
+            "isGroup": false,
+            "groupId": "",
+            "prizeId": "hi",
+            "venue": "East",
+            "label": "Member A East",
+            "p": 0.3,
+            "capacity": 12,
+            "weight": 2,
+            "releases": [
+              {
+                "minute": 0,
+                "amount": 4
+              },
+              {
+                "minute": 2,
+                "amount": 8
+              }
+            ],
+            "probabilitySchedule": [
+              {
+                "start": 1,
+                "end": 3,
+                "p": 0.7
+              }
+            ],
+            "winningPositions": [
+              1,
+              4,
+              11
+            ],
+            "rollover": true
+          },
+          {
+            "id": "b",
+            "memberIds": [
+              "B"
+            ],
+            "isGroup": false,
+            "groupId": "",
+            "prizeId": "sign",
+            "venue": "West",
+            "label": "Member B West",
+            "p": 0.1,
+            "capacity": 8,
+            "weight": 1,
+            "releases": [
+              {
+                "minute": 1,
+                "amount": 8
+              }
+            ],
+            "probabilitySchedule": [
+              {
+                "start": 2,
+                "end": 4,
+                "p": 0.4
+              }
+            ],
+            "winningPositions": [
+              2,
+              5,
+              8
+            ],
+            "rollover": true
+          }
+        ],
+        "baseEntriesPerMinute": 7,
+        "traffic": [],
+        "demandShocks": [],
+        "reportProbability": 0.6,
+        "reportDelayMin": 0,
+        "reportDelayMax": 2,
+        "follow": {
+          "enabled": true,
+          "growthPerReport": 0.2,
+          "delayMinutes": 1,
+          "durationMinutes": 2,
+          "maxMultiplier": 3
+        },
+        "rollover": true
+      },
+      "seed": "old-save-A",
+      "rngSeed": "old-save-A",
+      "parameterVersion": "wave-v2-2d3c447a",
+      "now": 2.4166666666666665,
+      "nowSeconds": 145,
+      "boundarySecondThrough": 145,
+      "populationContext": {
+        "until": 160,
+        "rates": {
+          "a": 4.666666666666667,
+          "b": 2.3333333333333335
+        },
+        "arrivals": {
+          "a": 165,
+          "b": 169
+        }
+      },
+      "arrivalCache": {
+        "a": {
+          "rate": 4.666666666666667,
+          "at": 165
+        },
+        "b": {
+          "rate": 2.3333333333333335,
+          "at": 169
+        }
+      },
+      "populationSkipUntilSeconds": 0,
+      "processedThrough": 1,
+      "boundaryThrough": 2,
+      "pools": {
+        "a": {
+          "entries": 12,
+          "wins": 1,
+          "reports": 0,
+          "remaining": 11,
+          "available": 11,
+          "discarded": 0,
+          "released": 12,
+          "unreleased": 0,
+          "exhaustedAt": null,
+          "emptyAt": [],
+          "manualEntries": 2,
+          "manualWins": 0
+        },
+        "b": {
+          "entries": 7,
+          "wins": 1,
+          "reports": 1,
+          "remaining": 7,
+          "available": 7,
+          "discarded": 0,
+          "released": 8,
+          "unreleased": 0,
+          "exhaustedAt": null,
+          "emptyAt": [],
+          "manualEntries": 1,
+          "manualWins": 0
+        }
+      },
+      "series": [
+        {
+          "minute": 0,
+          "entries": 4,
+          "wins": 1,
+          "reports": 0,
+          "remaining": 19,
+          "available": 19,
+          "manualEntries": 1,
+          "manualWins": 0,
+          "pools": {
+            "a": {
+              "entries": 3,
+              "wins": 0,
+              "reports": 0,
+              "remaining": 12,
+              "available": 12,
+              "manualEntries": 1,
+              "manualWins": 0,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 1,
+              "wins": 1,
+              "reports": 0,
+              "remaining": 7,
+              "available": 7,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        },
+        {
+          "minute": 1,
+          "entries": 10,
+          "wins": 1,
+          "reports": 1,
+          "remaining": 18,
+          "available": 18,
+          "manualEntries": 1,
+          "manualWins": 0,
+          "pools": {
+            "a": {
+              "entries": 7,
+              "wins": 1,
+              "reports": 0,
+              "remaining": 11,
+              "available": 11,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 3,
+              "wins": 0,
+              "reports": 1,
+              "remaining": 7,
+              "available": 7,
+              "manualEntries": 1,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        },
+        {
+          "minute": 2,
+          "entries": 5,
+          "wins": 0,
+          "reports": 0,
+          "remaining": 18,
+          "available": 18,
+          "manualEntries": 1,
+          "manualWins": 0,
+          "pools": {
+            "a": {
+              "entries": 2,
+              "wins": 0,
+              "reports": 0,
+              "remaining": 11,
+              "available": 11,
+              "manualEntries": 1,
+              "manualWins": 0,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 3,
+              "wins": 0,
+              "reports": 0,
+              "remaining": 7,
+              "available": 7,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        }
+      ],
+      "manual": {
+        "count": 3,
+        "wins": 0,
+        "losses": 3,
+        "firstWin": null,
+        "history": [
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-2d3c447a",
+            "index": 1,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "a",
+            "poolLabel": "Member A East",
+            "model": "A",
+            "second": 0,
+            "minute": 0,
+            "timestamp": "2026-11-28T12:00:00+09:00",
+            "poolEntryIndex": 1,
+            "outcome": false,
+            "configuredP": 0.3,
+            "effectiveP": 0.3,
+            "random": 0.9761018906719983,
+            "before": {
+              "available": 12,
+              "unreleased": 0,
+              "wins": 0,
+              "remaining": 12,
+              "released": 12,
+              "discarded": 0,
+              "entries": 0,
+              "manualEntries": 0,
+              "manualWins": 0
+            },
+            "after": {
+              "available": 12,
+              "unreleased": 0,
+              "wins": 0,
+              "remaining": 12,
+              "released": 12,
+              "discarded": 0,
+              "entries": 1,
+              "manualEntries": 1,
+              "manualWins": 0
+            },
+            "priorManual": {
+              "count": 0,
+              "wins": 0,
+              "losses": 0
+            },
+            "background": {
+              "entries": 0,
+              "wins": 0
+            },
+            "decision": {
+              "kind": "rng",
+              "random": 0.9761018906719983,
+              "rngBefore": 1486822057,
+              "rngAfter": 3318387870,
+              "entryIndex": 1,
+              "matched": null,
+              "inventoryEligible": true
+            },
+            "remaining": 12,
+            "available": 12
+          },
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-2d3c447a",
+            "index": 2,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "b",
+            "poolLabel": "Member B West",
+            "model": "A",
+            "second": 85,
+            "minute": 1.4166666666666667,
+            "timestamp": "2026-11-28T12:01:25+09:00",
+            "poolEntryIndex": 3,
+            "outcome": false,
+            "configuredP": 0.1,
+            "effectiveP": 0.1,
+            "random": 0.6789427930489182,
+            "before": {
+              "available": 7,
+              "unreleased": 0,
+              "wins": 1,
+              "remaining": 7,
+              "released": 8,
+              "discarded": 0,
+              "entries": 2,
+              "manualEntries": 0,
+              "manualWins": 0
+            },
+            "after": {
+              "available": 7,
+              "unreleased": 0,
+              "wins": 1,
+              "remaining": 7,
+              "released": 8,
+              "discarded": 0,
+              "entries": 3,
+              "manualEntries": 1,
+              "manualWins": 0
+            },
+            "priorManual": {
+              "count": 1,
+              "wins": 0,
+              "losses": 1
+            },
+            "background": {
+              "entries": 2,
+              "wins": 1
+            },
+            "decision": {
+              "kind": "rng",
+              "random": 0.6789427930489182,
+              "rngBefore": 4249979646,
+              "rngAfter": 1786578163,
+              "entryIndex": 3,
+              "matched": null,
+              "inventoryEligible": true
+            },
+            "remaining": 7,
+            "available": 7
+          },
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-2d3c447a",
+            "index": 3,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "a",
+            "poolLabel": "Member A East",
+            "model": "A",
+            "second": 145,
+            "minute": 2.4166666666666665,
+            "timestamp": "2026-11-28T12:02:25+09:00",
+            "poolEntryIndex": 12,
+            "outcome": false,
+            "configuredP": 0.3,
+            "effectiveP": 0.3,
+            "random": 0.8132293745875359,
+            "before": {
+              "available": 11,
+              "unreleased": 0,
+              "wins": 1,
+              "remaining": 11,
+              "released": 12,
+              "discarded": 0,
+              "entries": 11,
+              "manualEntries": 1,
+              "manualWins": 0
+            },
+            "after": {
+              "available": 11,
+              "unreleased": 0,
+              "wins": 1,
+              "remaining": 11,
+              "released": 12,
+              "discarded": 0,
+              "entries": 12,
+              "manualEntries": 2,
+              "manualWins": 0
+            },
+            "priorManual": {
+              "count": 2,
+              "wins": 0,
+              "losses": 2
+            },
+            "background": {
+              "entries": 10,
+              "wins": 1
+            },
+            "decision": {
+              "kind": "rng",
+              "random": 0.8132293745875359,
+              "rngBefore": 3318387870,
+              "rngAfter": 854986387,
+              "entryIndex": 12,
+              "matched": null,
+              "inventoryEligible": true
+            },
+            "remaining": 11,
+            "available": 11
+          }
+        ]
+      },
+      "pendingReports": {},
+      "followChanges": {
+        "160": {
+          "b": 1
+        },
+        "280": {
+          "b": -1
+        }
+      },
+      "followActive": {
+        "a": 0,
+        "b": 0
+      },
+      "totalEntries": 19,
+      "totalWins": 2,
+      "totalReports": 1,
+      "actions": [
+        {
+          "type": "manual",
+          "poolId": "a",
+          "advanceSeconds": 10
+        },
+        {
+          "type": "advance",
+          "seconds": 75
+        },
+        {
+          "type": "manual",
+          "poolId": "b",
+          "advanceSeconds": 60
+        },
+        {
+          "type": "manual",
+          "poolId": "a",
+          "advanceSeconds": 0
+        }
+      ],
+      "rng": {
+        "a": {
+          "traffic": 2610652253,
+          "draw": 815141100,
+          "report": 3415391246,
+          "delay": 825272662,
+          "manual": 854986387
+        },
+        "b": {
+          "traffic": 3514611562,
+          "draw": 173207925,
+          "report": 73245423,
+          "delay": 105705860,
+          "manual": 1786578163
+        }
+      }
+    },
+    {
+      "version": 2,
+      "config": {
+        "durationMinutes": 8,
+        "eventId": "old-v2",
+        "eventLabel": "Previously saved activity",
+        "startDateTime": "2026-11-28T12:00",
+        "utcOffsetMinutes": 540,
+        "model": "B",
+        "pools": [
+          {
+            "id": "a",
+            "memberIds": [
+              "A"
+            ],
+            "isGroup": false,
+            "groupId": "",
+            "prizeId": "hi",
+            "venue": "East",
+            "label": "Member A East",
+            "p": 0.3,
+            "capacity": 12,
+            "weight": 2,
+            "releases": [
+              {
+                "minute": 0,
+                "amount": 4
+              },
+              {
+                "minute": 2,
+                "amount": 8
+              }
+            ],
+            "probabilitySchedule": [
+              {
+                "start": 1,
+                "end": 3,
+                "p": 0.7
+              }
+            ],
+            "winningPositions": [
+              1,
+              4,
+              11
+            ],
+            "rollover": true
+          },
+          {
+            "id": "b",
+            "memberIds": [
+              "B"
+            ],
+            "isGroup": false,
+            "groupId": "",
+            "prizeId": "sign",
+            "venue": "West",
+            "label": "Member B West",
+            "p": 0.1,
+            "capacity": 8,
+            "weight": 1,
+            "releases": [
+              {
+                "minute": 1,
+                "amount": 8
+              }
+            ],
+            "probabilitySchedule": [
+              {
+                "start": 2,
+                "end": 4,
+                "p": 0.4
+              }
+            ],
+            "winningPositions": [
+              2,
+              5,
+              8
+            ],
+            "rollover": true
+          }
+        ],
+        "baseEntriesPerMinute": 7,
+        "traffic": [],
+        "demandShocks": [],
+        "reportProbability": 0.6,
+        "reportDelayMin": 0,
+        "reportDelayMax": 2,
+        "follow": {
+          "enabled": true,
+          "growthPerReport": 0.2,
+          "delayMinutes": 1,
+          "durationMinutes": 2,
+          "maxMultiplier": 3
+        },
+        "rollover": true
+      },
+      "seed": "old-save-B",
+      "rngSeed": "old-save-B",
+      "parameterVersion": "wave-v2-25a386d",
+      "now": 2.4166666666666665,
+      "nowSeconds": 145,
+      "boundarySecondThrough": 145,
+      "populationContext": {
+        "until": 151,
+        "rates": {
+          "a": 4.666666666666667,
+          "b": 2.3333333333333335
+        },
+        "arrivals": {
+          "a": 162,
+          "b": 147
+        }
+      },
+      "arrivalCache": {
+        "a": {
+          "rate": 4.666666666666667,
+          "at": 162
+        },
+        "b": {
+          "rate": 2.3333333333333335,
+          "at": 147
+        }
+      },
+      "populationSkipUntilSeconds": 0,
+      "processedThrough": 1,
+      "boundaryThrough": 2,
+      "pools": {
+        "a": {
+          "entries": 8,
+          "wins": 2,
+          "reports": 1,
+          "remaining": 10,
+          "available": 10,
+          "discarded": 0,
+          "released": 12,
+          "unreleased": 0,
+          "exhaustedAt": null,
+          "emptyAt": [],
+          "manualEntries": 2,
+          "manualWins": 0
+        },
+        "b": {
+          "entries": 5,
+          "wins": 0,
+          "reports": 0,
+          "remaining": 8,
+          "available": 8,
+          "discarded": 0,
+          "released": 8,
+          "unreleased": 0,
+          "exhaustedAt": null,
+          "emptyAt": [],
+          "manualEntries": 1,
+          "manualWins": 0
+        }
+      },
+      "series": [
+        {
+          "minute": 0,
+          "entries": 7,
+          "wins": 1,
+          "reports": 0,
+          "remaining": 19,
+          "available": 3,
+          "manualEntries": 1,
+          "manualWins": 0,
+          "pools": {
+            "a": {
+              "entries": 4,
+              "wins": 1,
+              "reports": 0,
+              "remaining": 11,
+              "available": 3,
+              "manualEntries": 1,
+              "manualWins": 0,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 3,
+              "wins": 0,
+              "reports": 0,
+              "remaining": 8,
+              "available": 0,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        },
+        {
+          "minute": 1,
+          "entries": 4,
+          "wins": 0,
+          "reports": 1,
+          "remaining": 19,
+          "available": 11,
+          "manualEntries": 1,
+          "manualWins": 0,
+          "pools": {
+            "a": {
+              "entries": 2,
+              "wins": 0,
+              "reports": 1,
+              "remaining": 11,
+              "available": 3,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 2,
+              "wins": 0,
+              "reports": 0,
+              "remaining": 8,
+              "available": 8,
+              "manualEntries": 1,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        },
+        {
+          "minute": 2,
+          "entries": 2,
+          "wins": 1,
+          "reports": 0,
+          "remaining": 18,
+          "available": 18,
+          "manualEntries": 1,
+          "manualWins": 0,
+          "pools": {
+            "a": {
+              "entries": 2,
+              "wins": 1,
+              "reports": 0,
+              "remaining": 10,
+              "available": 10,
+              "manualEntries": 1,
+              "manualWins": 0,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 0,
+              "wins": 0,
+              "reports": 0,
+              "remaining": 8,
+              "available": 8,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        }
+      ],
+      "manual": {
+        "count": 3,
+        "wins": 0,
+        "losses": 3,
+        "firstWin": null,
+        "history": [
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-25a386d",
+            "index": 1,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "a",
+            "poolLabel": "Member A East",
+            "model": "B",
+            "second": 0,
+            "minute": 0,
+            "timestamp": "2026-11-28T12:00:00+09:00",
+            "poolEntryIndex": 1,
+            "outcome": false,
+            "configuredP": 0.3,
+            "effectiveP": 0.3,
+            "random": 0.5924528264440596,
+            "before": {
+              "available": 4,
+              "unreleased": 8,
+              "wins": 0,
+              "remaining": 12,
+              "released": 4,
+              "discarded": 0,
+              "entries": 0,
+              "manualEntries": 0,
+              "manualWins": 0
+            },
+            "after": {
+              "available": 4,
+              "unreleased": 8,
+              "wins": 0,
+              "remaining": 12,
+              "released": 4,
+              "discarded": 0,
+              "entries": 1,
+              "manualEntries": 1,
+              "manualWins": 0
+            },
+            "priorManual": {
+              "count": 0,
+              "wins": 0,
+              "losses": 0
+            },
+            "background": {
+              "entries": 0,
+              "wins": 0
+            },
+            "decision": {
+              "kind": "rng",
+              "random": 0.5924528264440596,
+              "rngBefore": 4185436130,
+              "rngAfter": 1722034647,
+              "entryIndex": 1,
+              "matched": null,
+              "inventoryEligible": true
+            },
+            "remaining": 12,
+            "available": 4
+          },
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-25a386d",
+            "index": 2,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "b",
+            "poolLabel": "Member B West",
+            "model": "B",
+            "second": 85,
+            "minute": 1.4166666666666667,
+            "timestamp": "2026-11-28T12:01:25+09:00",
+            "poolEntryIndex": 4,
+            "outcome": false,
+            "configuredP": 0.1,
+            "effectiveP": 0.1,
+            "random": 0.5435195870231837,
+            "before": {
+              "available": 8,
+              "unreleased": 0,
+              "wins": 0,
+              "remaining": 8,
+              "released": 8,
+              "discarded": 0,
+              "entries": 3,
+              "manualEntries": 0,
+              "manualWins": 0
+            },
+            "after": {
+              "available": 8,
+              "unreleased": 0,
+              "wins": 0,
+              "remaining": 8,
+              "released": 8,
+              "discarded": 0,
+              "entries": 4,
+              "manualEntries": 1,
+              "manualWins": 0
+            },
+            "priorManual": {
+              "count": 1,
+              "wins": 0,
+              "losses": 1
+            },
+            "background": {
+              "entries": 3,
+              "wins": 0
+            },
+            "decision": {
+              "kind": "rng",
+              "random": 0.5435195870231837,
+              "rngBefore": 4189591693,
+              "rngAfter": 1726190210,
+              "entryIndex": 4,
+              "matched": null,
+              "inventoryEligible": true
+            },
+            "remaining": 8,
+            "available": 8
+          },
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-25a386d",
+            "index": 3,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "a",
+            "poolLabel": "Member A East",
+            "model": "B",
+            "second": 145,
+            "minute": 2.4166666666666665,
+            "timestamp": "2026-11-28T12:02:25+09:00",
+            "poolEntryIndex": 8,
+            "outcome": false,
+            "configuredP": 0.3,
+            "effectiveP": 0.3,
+            "random": 0.5161451681051403,
+            "before": {
+              "available": 10,
+              "unreleased": 0,
+              "wins": 2,
+              "remaining": 10,
+              "released": 12,
+              "discarded": 0,
+              "entries": 7,
+              "manualEntries": 1,
+              "manualWins": 0
+            },
+            "after": {
+              "available": 10,
+              "unreleased": 0,
+              "wins": 2,
+              "remaining": 10,
+              "released": 12,
+              "discarded": 0,
+              "entries": 8,
+              "manualEntries": 2,
+              "manualWins": 0
+            },
+            "priorManual": {
+              "count": 2,
+              "wins": 0,
+              "losses": 2
+            },
+            "background": {
+              "entries": 6,
+              "wins": 2
+            },
+            "decision": {
+              "kind": "rng",
+              "random": 0.5161451681051403,
+              "rngBefore": 1722034647,
+              "rngAfter": 3553600460,
+              "entryIndex": 8,
+              "matched": null,
+              "inventoryEligible": true
+            },
+            "remaining": 10,
+            "available": 10
+          }
+        ]
+      },
+      "pendingReports": {
+        "180": {
+          "a": 1
+        }
+      },
+      "followChanges": {
+        "151": {
+          "a": 1
+        },
+        "271": {
+          "a": -1
+        }
+      },
+      "followActive": {
+        "a": 0,
+        "b": 0
+      },
+      "totalEntries": 13,
+      "totalWins": 2,
+      "totalReports": 1,
+      "actions": [
+        {
+          "type": "manual",
+          "poolId": "a",
+          "advanceSeconds": 10
+        },
+        {
+          "type": "advance",
+          "seconds": 75
+        },
+        {
+          "type": "manual",
+          "poolId": "b",
+          "advanceSeconds": 60
+        },
+        {
+          "type": "manual",
+          "poolId": "a",
+          "advanceSeconds": 0
+        }
+      ],
+      "rng": {
+        "a": {
+          "traffic": 697324814,
+          "draw": 670035438,
+          "report": 3482466160,
+          "delay": 326826237,
+          "manual": 3553600460
+        },
+        "b": {
+          "traffic": 1804861573,
+          "draw": 1395017182,
+          "report": 3728940005,
+          "delay": 429191354,
+          "manual": 1726190210
+        }
+      }
+    },
+    {
+      "version": 2,
+      "config": {
+        "durationMinutes": 8,
+        "eventId": "old-v2",
+        "eventLabel": "Previously saved activity",
+        "startDateTime": "2026-11-28T12:00",
+        "utcOffsetMinutes": 540,
+        "model": "C",
+        "pools": [
+          {
+            "id": "a",
+            "memberIds": [
+              "A"
+            ],
+            "isGroup": false,
+            "groupId": "",
+            "prizeId": "hi",
+            "venue": "East",
+            "label": "Member A East",
+            "p": 0.3,
+            "capacity": 12,
+            "weight": 2,
+            "releases": [
+              {
+                "minute": 0,
+                "amount": 4
+              },
+              {
+                "minute": 2,
+                "amount": 8
+              }
+            ],
+            "probabilitySchedule": [
+              {
+                "start": 1,
+                "end": 3,
+                "p": 0.7
+              }
+            ],
+            "winningPositions": [
+              1,
+              4,
+              11
+            ],
+            "rollover": true
+          },
+          {
+            "id": "b",
+            "memberIds": [
+              "B"
+            ],
+            "isGroup": false,
+            "groupId": "",
+            "prizeId": "sign",
+            "venue": "West",
+            "label": "Member B West",
+            "p": 0.1,
+            "capacity": 8,
+            "weight": 1,
+            "releases": [
+              {
+                "minute": 1,
+                "amount": 8
+              }
+            ],
+            "probabilitySchedule": [
+              {
+                "start": 2,
+                "end": 4,
+                "p": 0.4
+              }
+            ],
+            "winningPositions": [
+              2,
+              5,
+              8
+            ],
+            "rollover": true
+          }
+        ],
+        "baseEntriesPerMinute": 7,
+        "traffic": [],
+        "demandShocks": [],
+        "reportProbability": 0.6,
+        "reportDelayMin": 0,
+        "reportDelayMax": 2,
+        "follow": {
+          "enabled": true,
+          "growthPerReport": 0.2,
+          "delayMinutes": 1,
+          "durationMinutes": 2,
+          "maxMultiplier": 3
+        },
+        "rollover": true
+      },
+      "seed": "old-save-C",
+      "rngSeed": "old-save-C",
+      "parameterVersion": "wave-v2-1bb77858",
+      "now": 2.4166666666666665,
+      "nowSeconds": 145,
+      "boundarySecondThrough": 145,
+      "populationContext": {
+        "until": 147,
+        "rates": {
+          "a": 4.666666666666667,
+          "b": 2.3333333333333335
+        },
+        "arrivals": {
+          "a": 169,
+          "b": 149
+        }
+      },
+      "arrivalCache": {
+        "a": {
+          "rate": 4.666666666666667,
+          "at": 169
+        },
+        "b": {
+          "rate": 2.3333333333333335,
+          "at": 149
+        }
+      },
+      "populationSkipUntilSeconds": 0,
+      "processedThrough": 1,
+      "boundaryThrough": 2,
+      "pools": {
+        "a": {
+          "entries": 14,
+          "wins": 3,
+          "reports": 2,
+          "remaining": 9,
+          "available": 9,
+          "discarded": 0,
+          "released": 12,
+          "unreleased": 0,
+          "exhaustedAt": null,
+          "emptyAt": [],
+          "manualEntries": 2,
+          "manualWins": 1
+        },
+        "b": {
+          "entries": 8,
+          "wins": 3,
+          "reports": 1,
+          "remaining": 5,
+          "available": 5,
+          "discarded": 0,
+          "released": 8,
+          "unreleased": 0,
+          "exhaustedAt": null,
+          "emptyAt": [],
+          "manualEntries": 1,
+          "manualWins": 0
+        }
+      },
+      "series": [
+        {
+          "minute": 0,
+          "entries": 8,
+          "wins": 3,
+          "reports": 0,
+          "remaining": 17,
+          "available": 17,
+          "manualEntries": 1,
+          "manualWins": 1,
+          "pools": {
+            "a": {
+              "entries": 6,
+              "wins": 2,
+              "reports": 0,
+              "remaining": 10,
+              "available": 10,
+              "manualEntries": 1,
+              "manualWins": 1,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 2,
+              "wins": 1,
+              "reports": 0,
+              "remaining": 7,
+              "available": 7,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        },
+        {
+          "minute": 1,
+          "entries": 11,
+          "wins": 3,
+          "reports": 2,
+          "remaining": 14,
+          "available": 14,
+          "manualEntries": 1,
+          "manualWins": 0,
+          "pools": {
+            "a": {
+              "entries": 5,
+              "wins": 1,
+              "reports": 1,
+              "remaining": 9,
+              "available": 9,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 6,
+              "wins": 2,
+              "reports": 1,
+              "remaining": 5,
+              "available": 5,
+              "manualEntries": 1,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        },
+        {
+          "minute": 2,
+          "entries": 3,
+          "wins": 0,
+          "reports": 1,
+          "remaining": 14,
+          "available": 14,
+          "manualEntries": 1,
+          "manualWins": 0,
+          "pools": {
+            "a": {
+              "entries": 3,
+              "wins": 0,
+              "reports": 1,
+              "remaining": 9,
+              "available": 9,
+              "manualEntries": 1,
+              "manualWins": 0,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 0,
+              "wins": 0,
+              "reports": 0,
+              "remaining": 5,
+              "available": 5,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        }
+      ],
+      "manual": {
+        "count": 3,
+        "wins": 1,
+        "losses": 2,
+        "firstWin": 1,
+        "history": [
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-1bb77858",
+            "index": 1,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "a",
+            "poolLabel": "Member A East",
+            "model": "C",
+            "second": 0,
+            "minute": 0,
+            "timestamp": "2026-11-28T12:00:00+09:00",
+            "poolEntryIndex": 1,
+            "outcome": true,
+            "configuredP": null,
+            "effectiveP": null,
+            "random": null,
+            "before": {
+              "available": 12,
+              "unreleased": 0,
+              "wins": 0,
+              "remaining": 12,
+              "released": 12,
+              "discarded": 0,
+              "entries": 0,
+              "manualEntries": 0,
+              "manualWins": 0
+            },
+            "after": {
+              "available": 11,
+              "unreleased": 0,
+              "wins": 1,
+              "remaining": 11,
+              "released": 12,
+              "discarded": 0,
+              "entries": 1,
+              "manualEntries": 1,
+              "manualWins": 1
+            },
+            "priorManual": {
+              "count": 0,
+              "wins": 0,
+              "losses": 0
+            },
+            "background": {
+              "entries": 0,
+              "wins": 0
+            },
+            "decision": {
+              "kind": "position",
+              "random": null,
+              "rngBefore": null,
+              "rngAfter": null,
+              "entryIndex": 1,
+              "matched": true,
+              "inventoryEligible": true
+            },
+            "remaining": 11,
+            "available": 11
+          },
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-1bb77858",
+            "index": 2,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "b",
+            "poolLabel": "Member B West",
+            "model": "C",
+            "second": 85,
+            "minute": 1.4166666666666667,
+            "timestamp": "2026-11-28T12:01:25+09:00",
+            "poolEntryIndex": 4,
+            "outcome": false,
+            "configuredP": null,
+            "effectiveP": null,
+            "random": null,
+            "before": {
+              "available": 7,
+              "unreleased": 0,
+              "wins": 1,
+              "remaining": 7,
+              "released": 8,
+              "discarded": 0,
+              "entries": 3,
+              "manualEntries": 0,
+              "manualWins": 0
+            },
+            "after": {
+              "available": 7,
+              "unreleased": 0,
+              "wins": 1,
+              "remaining": 7,
+              "released": 8,
+              "discarded": 0,
+              "entries": 4,
+              "manualEntries": 1,
+              "manualWins": 0
+            },
+            "priorManual": {
+              "count": 1,
+              "wins": 1,
+              "losses": 0
+            },
+            "background": {
+              "entries": 3,
+              "wins": 1
+            },
+            "decision": {
+              "kind": "position",
+              "random": null,
+              "rngBefore": null,
+              "rngAfter": null,
+              "entryIndex": 4,
+              "matched": false,
+              "inventoryEligible": true
+            },
+            "remaining": 7,
+            "available": 7
+          },
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-1bb77858",
+            "index": 3,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "a",
+            "poolLabel": "Member A East",
+            "model": "C",
+            "second": 145,
+            "minute": 2.4166666666666665,
+            "timestamp": "2026-11-28T12:02:25+09:00",
+            "poolEntryIndex": 14,
+            "outcome": false,
+            "configuredP": null,
+            "effectiveP": null,
+            "random": null,
+            "before": {
+              "available": 9,
+              "unreleased": 0,
+              "wins": 3,
+              "remaining": 9,
+              "released": 12,
+              "discarded": 0,
+              "entries": 13,
+              "manualEntries": 1,
+              "manualWins": 1
+            },
+            "after": {
+              "available": 9,
+              "unreleased": 0,
+              "wins": 3,
+              "remaining": 9,
+              "released": 12,
+              "discarded": 0,
+              "entries": 14,
+              "manualEntries": 2,
+              "manualWins": 1
+            },
+            "priorManual": {
+              "count": 2,
+              "wins": 1,
+              "losses": 1
+            },
+            "background": {
+              "entries": 12,
+              "wins": 2
+            },
+            "decision": {
+              "kind": "position",
+              "random": null,
+              "rngBefore": null,
+              "rngAfter": null,
+              "entryIndex": 14,
+              "matched": false,
+              "inventoryEligible": true
+            },
+            "remaining": 9,
+            "available": 9
+          }
+        ]
+      },
+      "pendingReports": {},
+      "followChanges": {
+        "147": {
+          "a": 1
+        },
+        "148": {
+          "b": 1
+        },
+        "180": {
+          "a": 1
+        },
+        "267": {
+          "a": -1
+        },
+        "268": {
+          "b": -1
+        },
+        "300": {
+          "a": -1
+        }
+      },
+      "followActive": {
+        "a": 0,
+        "b": 0
+      },
+      "totalEntries": 22,
+      "totalWins": 6,
+      "totalReports": 3,
+      "actions": [
+        {
+          "type": "manual",
+          "poolId": "a",
+          "advanceSeconds": 10
+        },
+        {
+          "type": "advance",
+          "seconds": 75
+        },
+        {
+          "type": "manual",
+          "poolId": "b",
+          "advanceSeconds": 60
+        },
+        {
+          "type": "manual",
+          "poolId": "a",
+          "advanceSeconds": 0
+        }
+      ],
+      "rng": {
+        "a": {
+          "traffic": 3759660619,
+          "draw": 2885007915,
+          "report": 3493938514,
+          "delay": 3679365162,
+          "manual": 2959339979
+        },
+        "b": {
+          "traffic": 4203589210,
+          "draw": 3517862556,
+          "report": 2143530311,
+          "delay": 1593892250,
+          "manual": 808649108
+        }
+      }
+    },
+    {
+      "version": 2,
+      "config": {
+        "durationMinutes": 8,
+        "eventId": "old-v2",
+        "eventLabel": "Previously saved activity",
+        "startDateTime": "2026-11-28T12:00",
+        "utcOffsetMinutes": 540,
+        "model": "D",
+        "pools": [
+          {
+            "id": "a",
+            "memberIds": [
+              "A"
+            ],
+            "isGroup": false,
+            "groupId": "",
+            "prizeId": "hi",
+            "venue": "East",
+            "label": "Member A East",
+            "p": 0.3,
+            "capacity": 12,
+            "weight": 2,
+            "releases": [
+              {
+                "minute": 0,
+                "amount": 4
+              },
+              {
+                "minute": 2,
+                "amount": 8
+              }
+            ],
+            "probabilitySchedule": [
+              {
+                "start": 1,
+                "end": 3,
+                "p": 0.7
+              }
+            ],
+            "winningPositions": [
+              1,
+              4,
+              11
+            ],
+            "rollover": true
+          },
+          {
+            "id": "b",
+            "memberIds": [
+              "B"
+            ],
+            "isGroup": false,
+            "groupId": "",
+            "prizeId": "sign",
+            "venue": "West",
+            "label": "Member B West",
+            "p": 0.1,
+            "capacity": 8,
+            "weight": 1,
+            "releases": [
+              {
+                "minute": 1,
+                "amount": 8
+              }
+            ],
+            "probabilitySchedule": [
+              {
+                "start": 2,
+                "end": 4,
+                "p": 0.4
+              }
+            ],
+            "winningPositions": [
+              2,
+              5,
+              8
+            ],
+            "rollover": true
+          }
+        ],
+        "baseEntriesPerMinute": 7,
+        "traffic": [],
+        "demandShocks": [],
+        "reportProbability": 0.6,
+        "reportDelayMin": 0,
+        "reportDelayMax": 2,
+        "follow": {
+          "enabled": true,
+          "growthPerReport": 0.2,
+          "delayMinutes": 1,
+          "durationMinutes": 2,
+          "maxMultiplier": 3
+        },
+        "rollover": true
+      },
+      "seed": "old-save-D",
+      "rngSeed": "old-save-D",
+      "parameterVersion": "wave-v2-1b9a7beb",
+      "now": 2.4166666666666665,
+      "nowSeconds": 145,
+      "boundarySecondThrough": 145,
+      "populationContext": {
+        "until": 163,
+        "rates": {
+          "a": 4.666666666666667,
+          "b": 2.3333333333333335
+        },
+        "arrivals": {
+          "a": 152,
+          "b": 150
+        }
+      },
+      "arrivalCache": {
+        "a": {
+          "rate": 4.666666666666667,
+          "at": 152
+        },
+        "b": {
+          "rate": 2.3333333333333335,
+          "at": 150
+        }
+      },
+      "populationSkipUntilSeconds": 0,
+      "processedThrough": 1,
+      "boundaryThrough": 2,
+      "pools": {
+        "a": {
+          "entries": 12,
+          "wins": 7,
+          "reports": 1,
+          "remaining": 5,
+          "available": 5,
+          "discarded": 0,
+          "released": 12,
+          "unreleased": 0,
+          "exhaustedAt": null,
+          "emptyAt": [],
+          "manualEntries": 2,
+          "manualWins": 1
+        },
+        "b": {
+          "entries": 6,
+          "wins": 0,
+          "reports": 0,
+          "remaining": 8,
+          "available": 8,
+          "discarded": 0,
+          "released": 8,
+          "unreleased": 0,
+          "exhaustedAt": null,
+          "emptyAt": [],
+          "manualEntries": 1,
+          "manualWins": 0
+        }
+      },
+      "series": [
+        {
+          "minute": 0,
+          "entries": 6,
+          "wins": 2,
+          "reports": 0,
+          "remaining": 18,
+          "available": 18,
+          "manualEntries": 1,
+          "manualWins": 1,
+          "pools": {
+            "a": {
+              "entries": 5,
+              "wins": 2,
+              "reports": 0,
+              "remaining": 10,
+              "available": 10,
+              "manualEntries": 1,
+              "manualWins": 1,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 1,
+              "wins": 0,
+              "reports": 0,
+              "remaining": 8,
+              "available": 8,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        },
+        {
+          "minute": 1,
+          "entries": 9,
+          "wins": 4,
+          "reports": 1,
+          "remaining": 14,
+          "available": 14,
+          "manualEntries": 1,
+          "manualWins": 0,
+          "pools": {
+            "a": {
+              "entries": 5,
+              "wins": 4,
+              "reports": 1,
+              "remaining": 6,
+              "available": 6,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 4,
+              "wins": 0,
+              "reports": 0,
+              "remaining": 8,
+              "available": 8,
+              "manualEntries": 1,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        },
+        {
+          "minute": 2,
+          "entries": 3,
+          "wins": 1,
+          "reports": 0,
+          "remaining": 13,
+          "available": 13,
+          "manualEntries": 1,
+          "manualWins": 0,
+          "pools": {
+            "a": {
+              "entries": 2,
+              "wins": 1,
+              "reports": 0,
+              "remaining": 5,
+              "available": 5,
+              "manualEntries": 1,
+              "manualWins": 0,
+              "expectedEntries": 4.666666666666667,
+              "followMultiplier": 1,
+              "demandShare": 0.6666666666666667
+            },
+            "b": {
+              "entries": 1,
+              "wins": 0,
+              "reports": 0,
+              "remaining": 8,
+              "available": 8,
+              "manualEntries": 0,
+              "manualWins": 0,
+              "expectedEntries": 2.3333333333333335,
+              "followMultiplier": 1,
+              "demandShare": 0.33333333333333337
+            }
+          },
+          "trafficMultiplier": 1,
+          "followMultiplier": 1,
+          "followMultipliers": {
+            "a": 1,
+            "b": 1
+          },
+          "expectedEntries": 7,
+          "demandShares": {
+            "a": 0.6666666666666667,
+            "b": 0.33333333333333337
+          },
+          "shockMultipliers": {
+            "a": 1,
+            "b": 1
+          }
+        }
+      ],
+      "manual": {
+        "count": 3,
+        "wins": 1,
+        "losses": 2,
+        "firstWin": 1,
+        "history": [
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-1b9a7beb",
+            "index": 1,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "a",
+            "poolLabel": "Member A East",
+            "model": "D",
+            "second": 0,
+            "minute": 0,
+            "timestamp": "2026-11-28T12:00:00+09:00",
+            "poolEntryIndex": 1,
+            "outcome": true,
+            "configuredP": 0.3,
+            "effectiveP": 0.3,
+            "random": 0.15467543993145227,
+            "before": {
+              "available": 12,
+              "unreleased": 0,
+              "wins": 0,
+              "remaining": 12,
+              "released": 12,
+              "discarded": 0,
+              "entries": 0,
+              "manualEntries": 0,
+              "manualWins": 0
+            },
+            "after": {
+              "available": 11,
+              "unreleased": 0,
+              "wins": 1,
+              "remaining": 11,
+              "released": 12,
+              "discarded": 0,
+              "entries": 1,
+              "manualEntries": 1,
+              "manualWins": 1
+            },
+            "priorManual": {
+              "count": 0,
+              "wins": 0,
+              "losses": 0
+            },
+            "background": {
+              "entries": 0,
+              "wins": 0
+            },
+            "decision": {
+              "kind": "rng",
+              "random": 0.15467543993145227,
+              "rngBefore": 3625864820,
+              "rngAfter": 1162463337,
+              "entryIndex": 1,
+              "matched": null,
+              "inventoryEligible": true
+            },
+            "remaining": 11,
+            "available": 11
+          },
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-1b9a7beb",
+            "index": 2,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "b",
+            "poolLabel": "Member B West",
+            "model": "D",
+            "second": 85,
+            "minute": 1.4166666666666667,
+            "timestamp": "2026-11-28T12:01:25+09:00",
+            "poolEntryIndex": 3,
+            "outcome": false,
+            "configuredP": 0.1,
+            "effectiveP": 0.1,
+            "random": 0.2523073584306985,
+            "before": {
+              "available": 8,
+              "unreleased": 0,
+              "wins": 0,
+              "remaining": 8,
+              "released": 8,
+              "discarded": 0,
+              "entries": 2,
+              "manualEntries": 0,
+              "manualWins": 0
+            },
+            "after": {
+              "available": 8,
+              "unreleased": 0,
+              "wins": 0,
+              "remaining": 8,
+              "released": 8,
+              "discarded": 0,
+              "entries": 3,
+              "manualEntries": 1,
+              "manualWins": 0
+            },
+            "priorManual": {
+              "count": 1,
+              "wins": 1,
+              "losses": 0
+            },
+            "background": {
+              "entries": 2,
+              "wins": 0
+            },
+            "decision": {
+              "kind": "rng",
+              "random": 0.2523073584306985,
+              "rngBefore": 3587999403,
+              "rngAfter": 1124597920,
+              "entryIndex": 3,
+              "matched": null,
+              "inventoryEligible": true
+            },
+            "remaining": 8,
+            "available": 8
+          },
+          {
+            "traceVersion": 2,
+            "engineVersion": 2,
+            "parameterVersion": "wave-v2-1b9a7beb",
+            "index": 3,
+            "eventId": "old-v2",
+            "eventLabel": "Previously saved activity",
+            "poolId": "a",
+            "poolLabel": "Member A East",
+            "model": "D",
+            "second": 145,
+            "minute": 2.4166666666666665,
+            "timestamp": "2026-11-28T12:02:25+09:00",
+            "poolEntryIndex": 12,
+            "outcome": false,
+            "configuredP": 0.7,
+            "effectiveP": 0.7,
+            "random": 0.7945645225699991,
+            "before": {
+              "available": 5,
+              "unreleased": 0,
+              "wins": 7,
+              "remaining": 5,
+              "released": 12,
+              "discarded": 0,
+              "entries": 11,
+              "manualEntries": 1,
+              "manualWins": 1
+            },
+            "after": {
+              "available": 5,
+              "unreleased": 0,
+              "wins": 7,
+              "remaining": 5,
+              "released": 12,
+              "discarded": 0,
+              "entries": 12,
+              "manualEntries": 2,
+              "manualWins": 1
+            },
+            "priorManual": {
+              "count": 2,
+              "wins": 1,
+              "losses": 1
+            },
+            "background": {
+              "entries": 10,
+              "wins": 6
+            },
+            "decision": {
+              "kind": "rng",
+              "random": 0.7945645225699991,
+              "rngBefore": 1162463337,
+              "rngAfter": 2994029150,
+              "entryIndex": 12,
+              "matched": null,
+              "inventoryEligible": true
+            },
+            "remaining": 5,
+            "available": 5
+          }
+        ]
+      },
+      "pendingReports": {
+        "163": {
+          "a": 1
+        },
+        "229": {
+          "a": 1
+        },
+        "236": {
+          "a": 1
+        },
+        "244": {
+          "a": 1
+        }
+      },
+      "followChanges": {
+        "170": {
+          "a": 1
+        },
+        "290": {
+          "a": -1
+        }
+      },
+      "followActive": {
+        "a": 0,
+        "b": 0
+      },
+      "totalEntries": 18,
+      "totalWins": 7,
+      "totalReports": 1,
+      "actions": [
+        {
+          "type": "manual",
+          "poolId": "a",
+          "advanceSeconds": 10
+        },
+        {
+          "type": "advance",
+          "seconds": 75
+        },
+        {
+          "type": "manual",
+          "poolId": "b",
+          "advanceSeconds": 60
+        },
+        {
+          "type": "manual",
+          "poolId": "a",
+          "advanceSeconds": 0
+        }
+      ],
+      "rng": {
+        "a": {
+          "traffic": 394776952,
+          "draw": 1930393036,
+          "report": 2950832891,
+          "delay": 2756660942,
+          "manual": 2994029150
+        },
+        "b": {
+          "traffic": 76046661,
+          "draw": 1882923476,
+          "report": 2139063635,
+          "delay": 3506788512,
+          "manual": 1124597920
+        }
+      }
+    }
+  ]
+}

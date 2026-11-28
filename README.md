@@ -26,6 +26,8 @@ Demand Shock separately models targeted exogenous participation changes and repo
 
 Each new manual entry preserves its exact decision-time parameters and before/after inventory. Choose a same-second burst or second-based intervals without clearing history, then expand the process analysis to inspect probability changes and compare four 60-ticket timing strategies from the same saved world. Legacy records retain their original data rather than receiving invented trace fields.
 
+Member Wave adds scoped release windows and probability multipliers, explicit group inheritance and venue overrides, and report-driven transfers between members. Compare release, fan-following, random-clustering and mixed rotation hypotheses with repeated trials, component ablations and sensitivity checks. Member timelines separate entries, wins and reports; a higher report count is not automatically a higher win probability or proof of a real backend mechanism.
+
 Read [Wave Lab methodology and architecture](docs/WAVE_LAB.md) or the [Japanese guide](docs/WAVE_LAB.ja.md). Settings and simulation records are local to the browser; screenshots are stored locally and are not sent for OCR.
 
 ## Run and test

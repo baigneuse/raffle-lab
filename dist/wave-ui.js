@@ -1,8 +1,9 @@
-import { demandRates } from "./wave-demand.js";
 import { probability, randomSeed } from "./engine.js";
 import { translateData } from "./data-i18n.js";
 import {
   normalizeWaveConfig,
+  inspectWavePool,
+  inspectWaveDemand,
   createWave,
   advanceWaveSeconds,
   migrateWaveState,
@@ -19,6 +20,7 @@ import { estimateRequiredEntries } from "./wave-experiments.js";
 import { mountObservationPanel } from "./wave-observation-ui.js";
 import { aggregateObservations } from "./wave-observations.js";
 import { renderWaveTrace, normalizeTraceSettings } from "./wave-trace-ui.js";
+import { renderMemberConfig, renderMemberLab, renderMemberPolicy, normalizeMemberView, stopMemberExperiment } from "./wave-member-ui.js";
 
 const runtimes = new Map(),
   colors = ["#8a60d4", "#4d9c99", "#d6906a", "#6a8fca", "#c46eaa", "#a5a24e"];
@@ -101,7 +103,7 @@ export function mountWaveLab(container, context) {
           replayWave(saved.session).valid
         ) {
           const restoredSession = migrateWaveState(saved.session, {eventId:event.id, eventLabel:event.album || event.id});
-          let restoredDraft, restoredTrace, advancedText = saved.advancedText, dirty = saved.dirty;
+          let restoredDraft, restoredTrace, restoredMemberView, advancedText = saved.advancedText, dirty = saved.dirty;
           try { restoredDraft = normalizeWaveConfig(saved.draft); }
           catch {
             restoredDraft = clone(restoredSession.config);
@@ -110,11 +112,14 @@ export function mountWaveLab(container, context) {
           }
           try { restoredTrace = normalizeTraceSettings(saved.trace, event); }
           catch { restoredTrace = undefined; }
+          try { restoredMemberView = normalizeMemberView(saved.memberView, event, config.durationMinutes); }
+          catch { restoredMemberView = normalizeMemberView(null, event, config.durationMinutes); }
           const seconds = Number.isInteger(saved.clickSeconds) && saved.clickSeconds >= 0 && saved.clickSeconds <= 5184000
             ? saved.clickSeconds : Number.isInteger(saved.clickMinutes) && saved.clickMinutes >= 0 && saved.clickMinutes <= 60 ? saved.clickMinutes * 60 : 60;
           Object.assign(r, saved, {
             session: restoredSession,
             trace: restoredTrace,
+            memberView: restoredMemberView,
             clickSeconds: seconds,
             clickMinutes: seconds / 60,
             timeMode: saved.timeMode === "custom" || ![0,1,5,10,30,60,300].includes(seconds) ? "custom" : String(seconds),
@@ -236,6 +241,14 @@ export function mountWaveLab(container, context) {
       const {
         job,
         traceJob,
+        memberJob,
+        memberJobToken,
+        memberRefresh,
+        memberProgress,
+        memberError,
+        memberResult,
+        memberSensitivity,
+        memberResultConfig,
         traceJobType,
         traceRefresh,
         traceResult,
@@ -397,6 +410,9 @@ export function mountWaveLab(container, context) {
         );
       const next = createWave(normalized, seed);
       stopJob();
+      stopMemberExperiment(r);
+      r.memberResult = null;
+      r.memberSensitivity = null;
       r.session = next;
       r.draft = clone(normalized);
       r.selectedPool = normalized.pools.some((p) => p.id === r.selectedPool)
@@ -623,9 +639,7 @@ export function mountWaveLab(container, context) {
   function currentOpportunity(config, ledger) {
     if (r.session.now >= config.durationMinutes) return tr("模拟已结束", "Simulation ended", "シミュレーション終了");
     if (config.model === "C") return tr("按累计応募序号判定，无单抽概率", "Entry-position decision; no per-entry probability", "累計応募番号で判定・1回ごとの確率なし");
-    const p = config.pools.find(p => p.id === r.selectedPool) || config.pools[0];
-    const schedule = config.model === "D" ? p.probabilitySchedule.find(row => r.session.now >= row.start && r.session.now < row.end) : null;
-    return pct(ledger.available > 0 && ledger.remaining > 0 ? schedule?.p ?? p.p : 0);
+    return pct(inspectWavePool(r.session, r.selectedPool).effectiveP);
   }
   function manualView() {
     const s = r.session,
@@ -633,7 +647,7 @@ export function mountWaveLab(container, context) {
       m = s.manual,
       last = m.history.at(-1),
       pool = s.pools[r.selectedPool] || s.pools[c.pools[0].id];
-    return `<section class="panel content-panel"><div class="wave-manual"><div><h2>${tr("共享时间轴", "Shared timeline", "共有タイムライン")}</h2><div class="wave-clock" id="wave-clock">${esc(clockAt(c, s.now))}</div><p class="wave-subtle">UTC ${c.utcOffsetMinutes >= 0 ? "+" : ""}${num(c.utcOffsetMinutes / 60)} · ${num(s.now)} / ${num(c.durationMinutes)} ${tr("分钟", "minutes", "分")} · ${modelName(c.model)}</p><div class="wave-actions">${[5, 30, 60].map((n) => `<button class="secondary" data-wave-advance="${n}" ${s.now >= c.durationMinutes ? "disabled" : ""}>+${n} ${tr("分钟", "min", "分")}</button>`).join("")}<button class="secondary" id="wave-end" ${s.now >= c.durationMinutes ? "disabled" : ""}>${tr("推进至结束", "Advance to end", "終了まで進める")}</button></div><div class="wave-inline">${input("wave-jump", tr("推进到距开始第几分钟", "Advance to minute from start", "開始から指定分まで進める"), Math.ceil(s.now), "number", `min="${Math.ceil(s.now)}" max="${c.durationMinutes}" step="1"`)}<button class="secondary" id="wave-jump-button">${tr("推进", "Advance", "進める")}</button></div><p class="wave-subtle">${tr("推进会实际执行其他参与者的応募、发布延迟消息并消耗奖池。回到过去请同种子重新开始；不会跳过竞争者。", "Advancing runs other participants, publishes delayed reports and consumes inventory. Restart with the same seed to revisit the past; competing entries are never skipped.", "時間を進めると他の参加者が応募し、遅延した報告を投稿し、枠を消費します。過去へ戻るには同じシードで再実行します。競合応募を飛ばすことはありません。")}</p><div class="wave-metrics"><div class="wave-metric"><label>${tr("实际応募（含本人）", "Actual entries (all)", "実際の応募（全体）")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.entries, 0))}</strong></div><div class="wave-metric"><label>${tr("实际中奖", "Actual wins", "実際の当選")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.wins, 0))}</strong></div><div class="wave-metric"><label>${tr("已发布报告", "Published reports", "投稿済み報告")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.reports, 0))}</strong></div><div class="wave-metric"><label>${tr("总剩余名额", "Remaining inventory", "総残枠")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.remaining, 0))}</strong></div></div></div><div class="wave-ticketbox">${poolSelectionStatus()}${select(
+    return `<section class="panel content-panel"><div class="wave-manual"><div><h2>${tr("共享时间轴", "Shared timeline", "共有タイムライン")}</h2><div class="wave-clock" id="wave-clock">${esc(clockAt(c, s.now))}</div><p class="wave-subtle">UTC ${c.utcOffsetMinutes >= 0 ? "+" : ""}${num(c.utcOffsetMinutes / 60)} · ${num(s.now)} / ${num(c.durationMinutes)} ${tr("分钟", "minutes", "分")} · ${modelName(c.model)}</p><div class="wave-actions">${[5, 30, 60].map((n) => `<button class="secondary" data-wave-advance="${n}" ${s.now >= c.durationMinutes ? "disabled" : ""}>+${n} ${tr("分钟", "min", "分")}</button>`).join("")}<button class="secondary" id="wave-end" ${s.now >= c.durationMinutes ? "disabled" : ""}>${tr("推进至结束", "Advance to end", "終了まで進める")}</button></div><div class="wave-inline">${input("wave-jump", tr("推进到距开始第几分钟", "Advance to minute from start", "開始から指定分まで進める"), Math.ceil(s.now), "number", `min="${Math.ceil(s.now)}" max="${c.durationMinutes}" step="1"`)}<button class="secondary" id="wave-jump-button">${tr("推进", "Advance", "進める")}</button></div><p class="wave-subtle">${tr("推进会实际执行其他参与者的応募、发布延迟消息并消耗奖池。回到过去请同种子重新开始；不会跳过竞争者。", "Advancing runs other participants, publishes delayed reports and consumes inventory. Restart with the same seed to revisit the past; competing entries are never skipped.", "時間を進めると他の参加者が応募し、遅延した報告を投稿し、枠を消費します。過去へ戻るには同じシードで再実行します。競合応募を飛ばすことはありません。")}</p><div class="wave-metrics"><div class="wave-metric"><label>${tr("实际応募（含本人）", "Actual entries (all)", "実際の応募（全体）")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.entries, 0))}</strong></div><div class="wave-metric"><label>${tr("实际中奖", "Actual wins", "実際の当選")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.wins, 0))}</strong></div><div class="wave-metric"><label>${tr("已发布报告", "Published reports", "投稿済み報告")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.reports, 0))}</strong></div><div class="wave-metric"><label>${tr("总剩余名额", "Remaining inventory", "総残枠")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.remaining, 0))}</strong></div></div></div><div class="wave-ticketbox">${poolSelectionStatus()}<div class="wave-member-policy-host"></div>${select(
       "wave-pool",
       tr("你的応募奖池", "Your entry pool", "あなたの応募枠"),
       c.pools.map((p) => [p.id, label(p)]),
@@ -660,30 +674,16 @@ export function mountWaveLab(container, context) {
     const s = r.session,
       c = s.config;
     if (!c.pools.length) return "";
-    const minute = Math.min(c.durationMinutes - 1, Math.floor(s.now));
     let demand;
     try {
-      const follow = Object.fromEntries(
-        c.pools.map((p) => [
-          p.id,
-          c.follow.enabled
-            ? Math.min(
-                c.follow.maxMultiplier,
-                1 +
-                  Math.max(0, s.followActive?.[p.id] || 0) *
-                    c.follow.growthPerReport,
-              )
-            : 1,
-        ]),
-      );
-      demand = demandRates(c, minute, follow);
+      demand = inspectWaveDemand(s);
     } catch {
       return "";
     }
     return `<details><summary>${tr("当前需求、份额与中奖率分开查看", "Inspect demand, shares and win rates separately", "現在の需要・シェア・当選率を区別して見る")}</summary><p class="wave-subtle">${tr("当前需求是每分钟预期応募次数；实际応募为随机到达数。成员冲击或跟投改变需求，基础 p 不随热度自动变化。实际累计中奖率包含此前时段与名额耗尽影响。", "Current demand is expected entries per minute; realized entries are random arrivals. Member shocks and follow-on behavior affect demand, not base p. Cumulative realized win rate includes earlier intervals and inventory exhaustion.", "現在の需要は毎分の期待応募数であり、実際の到着数はランダムです。メンバーのショックや追随は需要を変えますが基本pを変えません。累計の実測当選率には以前の期間や枠枯渇も影響します。")}</p><div class="table-wrap"><table><thead><tr><th>${tr("奖池", "Pool", "枠")}</th><th>${tr("预期応募 / 分", "Expected entries / min", "期待応募 / 分")}</th><th>${tr("归一化份额", "Normalized share", "正規化シェア")}</th><th>${tr("基础 p", "Base p", "基本 p")}</th><th>${tr("实际累计中奖率", "Realized cumulative win rate", "実測累計当選率")}</th><th>${tr("已发布报告", "Published reports", "投稿済み報告")}</th></tr></thead><tbody>${c.pools
       .map((p) => {
         const stats = s.pools[p.id];
-        return `<tr><td class="wave-pool-heading">${esc(label(p))}</td><td>${num(demand.rates[p.id])}</td><td>${pct(demand.shares[p.id])}</td><td>${pct(p.p)}</td><td>${stats.entries ? pct(stats.wins / stats.entries) : "—"}</td><td>${num(stats.reports)}</td></tr>`;
+        return `<tr data-current-demand-pool="${esc(p.id)}"><td class="wave-pool-heading">${esc(label(p))}</td><td data-current-demand-rate="${esc(p.id)}">${num(demand.rates[p.id])}</td><td>${pct(demand.shares[p.id])}</td><td>${pct(p.p)}</td><td>${stats.entries ? pct(stats.wins / stats.entries) : "—"}</td><td>${num(stats.reports)}</td></tr>`;
       })
       .join("")}</tbody></table></div></details>`;
   }
@@ -962,9 +962,15 @@ export function mountWaveLab(container, context) {
   function render() {
     if (r.mounted !== container || !container.isConnected) return;
     const main = q(".wave-main");
-    main.innerHTML = `${r.error ? `<div class="wave-error" role="alert">${esc(r.error)}</div>` : ""}${configView()}${manualView()}<div class="wave-trace-host"></div><div class="wave-timeline">${timelineContent()}</div>${experimentView()}`;
+    main.innerHTML = `${r.error ? `<div class="wave-error" role="alert">${esc(r.error)}</div>` : ""}${configView()}<div class="wave-member-config-host"></div>${manualView()}<div class="wave-trace-host"></div><div class="wave-timeline">${timelineContent()}</div><div class="wave-member-host"></div>${r.session.config.memberWave?.enabled ? `<p class="wave-note">${tr("下方基础对照会排除成员规则与成员行为，仅比较基础 A–D／需求假设。成员轮替及消融请使用上方成员实验区。", "The basic comparisons below exclude member rules and member behavior and isolate the base A–D/demand hypotheses. Use the member section above for rotation and ablations.", "下の基本比較はメンバー規則とメンバー行動を除外し、基本 A〜D・需要仮説のみを比較します。交代・除去実験は上のメンバー実験を使用してください。")}</p>` : ""}${experimentView()}`;
     bind();
     renderWaveTrace(q(".wave-trace-host"), { runtime: r, event, locale, label, save, notify, download });
+    renderMemberConfig(q(".wave-member-config-host"), { runtime: r, event, locale, label, assumptions, save,
+      editDraft: (mutate) => act(() => { snapshotDraft(); mutate(r.draft); r.advancedText = null; r.dirty = true; }),
+      onApply: () => act(() => applyDraft()),
+    });
+    renderMemberPolicy(q(".wave-member-policy-host"), { runtime: r, event, locale });
+    renderMemberLab(q(".wave-member-host"), { runtime: r, event, locale, label, save, download });
   }
   function updateTimeline() {
     const host = q(".wave-timeline");
@@ -1426,6 +1432,7 @@ export function mountWaveLab(container, context) {
         clickSeconds: r.clickSeconds,
         timeMode: r.timeMode,
         trace: r.trace,
+        memberView: r.memberView,
         experimentOptions: r.experimentOptions,
       }),
     );
@@ -1483,6 +1490,7 @@ export function mountWaveLab(container, context) {
             config.durationMinutes,
           );
           const nextTrace = normalizeTraceSettings(data.trace, event);
+          const nextMemberView = normalizeMemberView(data.memberView, event, config.durationMinutes);
           const nextSelected = config.pools.some(
             (p) => p.id === data.selectedPool,
           )
@@ -1492,6 +1500,7 @@ export function mountWaveLab(container, context) {
             ? data.scenario
             : "random";
           stopJob();
+          stopMemberExperiment(r);
           clearRoundEstimate();
           r.session = migrateWaveState(data.session, {eventId:event.id, eventLabel:event.album || event.id});
           r.draft = nextDraft;
@@ -1508,6 +1517,9 @@ export function mountWaveLab(container, context) {
           r.clickMinutes = r.clickSeconds / 60;
           r.timeMode = [0,1,5,10,30,60,300].includes(r.clickSeconds) ? String(r.clickSeconds) : "custom";
           r.trace = nextTrace;
+          r.memberView = nextMemberView;
+          r.memberResult = null;
+          r.memberSensitivity = null;
           r.traceResult = null;
           r.traceRarity = null;
           save();
@@ -1598,6 +1610,7 @@ export function mountWaveLab(container, context) {
       onChange: (result) => {
         r.observationResult = result;
         updateTimeline();
+        r.memberRefresh?.();
       },
     });
   }
@@ -1612,6 +1625,7 @@ export function mountWaveLab(container, context) {
       r.mounted = null;
       r.refresh = null;
       r.traceRefresh = null;
+      r.memberRefresh = null;
     }
   };
 }

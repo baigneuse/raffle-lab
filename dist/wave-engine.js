@@ -11,6 +11,11 @@ import {
   shockGrowthBound,
 } from "./wave-demand.js";
 import { replayWave as replayLegacyWave } from "./wave-engine-v1.js";
+import { normalizeMemberWave, memberWaveEnabled, compileMemberReleases, memberPoolPolicy } from "./wave-member-rules.js";
+import {
+  normalizeMemberBehavior, createMemberBehaviorState, memberBehaviorOnReport,
+  advanceMemberBehavior, memberBehaviorRates, nextMemberBehaviorBoundary, memberBehaviorGrowthBound,
+} from "./wave-member-behavior.js";
 export const WAVE_VERSION = 2;
 export const WAVE_MODELS = ["A", "B", "C", "D"];
 export const WAVE_LIMITS = Object.freeze({
@@ -156,6 +161,7 @@ export function normalizeWaveConfig(raw = {}) {
       winningPositions,
       rollover:
         p.rollover === undefined ? raw.rollover !== false : Boolean(p.rollover),
+      ...(p.reportProbability !== undefined ? {reportProbability:prob(p.reportProbability, 0.5, "pool report probability")} : {}),
     };
   });
   const followRaw = raw.follow ?? {};
@@ -211,6 +217,13 @@ export function normalizeWaveConfig(raw = {}) {
     },
     rollover: raw.rollover !== false,
   };
+  if (raw.memberWave !== undefined && raw.memberWave !== null) {
+    config.memberWave = normalizeMemberWave(raw.memberWave, pools, durationMinutes);
+    config.memberWave.behavior = normalizeMemberBehavior(raw.memberWave.behavior, pools, durationMinutes);
+    if (memberWaveEnabled(config) && config.memberWave.probabilityEnabled && config.model === "C" &&
+      config.memberWave.rules.some(r => r.enabled && r.kind === "probability"))
+      fail("Sequence model C has no probability parameter; disable member probability rules or choose A, B or D");
+  }
   if (config.reportDelayMax < config.reportDelayMin)
     fail("Report delay bounds reversed");
   if (config.startDateTime) {
@@ -230,8 +243,9 @@ export function normalizeWaveConfig(raw = {}) {
   const expected =
     config.baseEntriesPerMinute *
     weightedMinutes *
-    shockGrowthBound(config.demandShocks, config.pools) *
-    (config.follow.enabled ? config.follow.maxMultiplier : 1);
+    (memberWaveEnabled(config) && !config.memberWave.demandEnabled ? 1 : shockGrowthBound(config.demandShocks, config.pools)) *
+    (config.follow.enabled && (!memberWaveEnabled(config) || config.memberWave.herdingEnabled) ? config.follow.maxMultiplier : 1) *
+    (memberWaveEnabled(config) ? memberBehaviorGrowthBound(config.memberWave.behavior,config.memberWave) : 1);
   if (expected > WAVE_LIMITS.expectedEntries)
     fail("Wave workload exceeds 10 million expected applications");
   return config;
@@ -294,8 +308,9 @@ function poisson(lambda, uniform) {
       return k;
   }
 }
-function poolLedger(p, model) {
-  const available = model === "B" ? 0 : p.capacity;
+function poolLedger(p, model, memberReleases = false) {
+  const scheduled = model === "B" || memberReleases;
+  const available = scheduled ? 0 : p.capacity;
   return {
     entries: 0,
     wins: 0,
@@ -303,8 +318,8 @@ function poolLedger(p, model) {
     remaining: p.capacity,
     available,
     discarded: 0,
-    released: model === "B" ? 0 : p.capacity,
-    unreleased: model === "B" ? p.capacity : 0,
+    released: scheduled ? 0 : p.capacity,
+    unreleased: scheduled ? p.capacity : 0,
     exhaustedAt: p.capacity === 0 ? 0 : null,
     emptyAt: [],
     manualEntries: 0,
@@ -338,6 +353,8 @@ function rowFor(state, minute) {
       manualWins: 0,
       pools,
     };
+    if (memberWaveEnabled(state.config)) for (const p of state.config.pools)
+      Object.assign(state.series[minute].pools[p.id], {releasedSlots:0,expiredSlots:0,probabilityEntrySum:0,reportProbabilityWinSum:0,probabilityRange:null});
     syncBalances(state, minute);
   }
   return state.series[minute];
@@ -355,6 +372,66 @@ function syncBalances(state, minute) {
     row.available += ledger.available;
   }
 }
+function memberMinuteMetrics(state,poolId,minute) {
+  const row = rowFor(state,Math.min(minute,state.config.durationMinutes-1)).pools[poolId];
+  if (row.releasedSlots === undefined) Object.assign(row, {releasedSlots:0,expiredSlots:0,
+    probabilityEntrySum:0,reportProbabilityWinSum:0,probabilityRange:null});
+  return row;
+}
+function recordMemberProbability(state,p,second,chance,count) {
+  if (!memberWaveEnabled(state.config) || !count || chance === null) return;
+  const row = memberMinuteMetrics(state,p.id,Math.floor(second/60));
+  row.probabilityEntrySum += chance*count;
+  row.probabilityRange = row.probabilityRange ? {
+    min:Math.min(row.probabilityRange.min,chance),max:Math.max(row.probabilityRange.max,chance),
+  } : {min:chance,max:chance};
+}
+function memberReleaseBoundary(state,second) {
+  const changes = state.memberReleaseChanges?.[second];
+  if (!changes) return;
+  // Expiring lots are removed before new lots at this boundary become available.
+  for (const change of [...changes].sort((a,b) => (a.type === 'end' ? 0 : 1) - (b.type === 'end' ? 0 : 1))) {
+    const lot = state.memberReleaseLots[change.poolId][change.index];
+    const ledger = state.pools[change.poolId];
+    const metrics = memberMinuteMetrics(state,change.poolId,Math.floor(second/60));
+    if (change.type === 'end' && lot.started && !lot.expired) {
+      const amount = lot.remaining;
+      ledger.available -= amount; ledger.remaining -= amount; ledger.discarded += amount;
+      metrics.expiredSlots += amount; lot.remaining = 0; lot.expired = true;
+    } else if (change.type === 'start' && !lot.started) {
+      ledger.available += lot.amount; ledger.released += lot.amount; ledger.unreleased -= lot.amount;
+      metrics.releasedSlots += lot.amount; lot.remaining = lot.amount; lot.started = true;
+    }
+    if (ledger.remaining === 0 && ledger.exhaustedAt === null) ledger.exhaustedAt = second/60;
+  }
+  delete state.memberReleaseChanges[second];
+  syncBalances(state,Math.min(Math.floor(second/60),state.config.durationMinutes-1));
+}
+function memberAvailableLots(state,poolId) {
+  return (state.memberReleaseLots?.[poolId] ?? []).filter(r => r.started && !r.expired && r.remaining > 0)
+    .map(r => ({id:r.id,remaining:r.remaining,end:r.end,rollover:r.rollover,carried:state.now >= r.end}));
+}
+function consumeMemberLot(lots) {
+  let chosen = null;
+  for (const lot of lots) {
+    if (!lot.started || lot.expired || lot.remaining <= 0) continue;
+    const expiry = lot.rollover ? Infinity : lot.end;
+    if (!chosen || expiry < (chosen.rollover ? Infinity : chosen.end)) chosen = lot;
+  }
+  if (!chosen) fail('Member quota accounting mismatch');
+  chosen.remaining--;
+}
+export function inspectWavePool(state,poolId) {
+  const p = state.config.pools.find(p => p.id === poolId);
+  if (!p) fail('Unknown wave pool');
+  const policy = memberPoolPolicy(state.config,p,state.now);
+  const ledger = state.pools[poolId];
+  return {...policy,effectiveP:state.config.model === 'C' ? null : ledger.available > 0 ? policy.configuredP : 0,
+    available:ledger.available,unreleased:ledger.unreleased,wins:ledger.wins,
+    ...(memberWaveEnabled(state.config) ? {availableReleaseLots:memberAvailableLots(state,poolId),
+      carriedReleaseRuleIds:memberAvailableLots(state,poolId).filter(r=>r.carried).map(r=>r.id)} : {}),
+    activeReleaseRuleIds:(state.memberReleaseLots?.[poolId] ?? []).filter(r => r.started && state.now >= r.start && state.now < r.end).map(r=>r.id)};
+}
 function shortenContext(state, second) {
   if (state.populationContext && second > state.nowSeconds)
     state.populationContext.until = Math.min(state.populationContext.until, second);
@@ -367,7 +444,7 @@ function publish(state, second, poolId, count) {
   state.pools[poolId].reports += count;
   state.totalReports += count;
   const f = state.config.follow;
-  if (f.enabled) {
+  if (f.enabled && (!memberWaveEnabled(state.config) || state.config.memberWave.herdingEnabled)) {
     const starts = second + Math.max(60, f.delayMinutes * 60);
     const ends = starts + f.durationMinutes * 60;
     for (const [at, delta] of [[starts, count], [ends, -count]]) {
@@ -376,9 +453,12 @@ function publish(state, second, poolId, count) {
       shortenContext(state, at);
     }
   }
+  if (memberWaveEnabled(state.config) && state.config.memberWave.herdingEnabled)
+    for (const at of memberBehaviorOnReport(state.config,state.memberBehavior,second,poolId,count)) shortenContext(state,at);
 }
 function scheduleReport(state, second, poolId) {
-  if (rngValue(state, poolId, "report") >= state.config.reportProbability) return;
+  const pool = state.config.pools.find(p => p.id === poolId);
+  if (rngValue(state, poolId, "report") >= (pool.reportProbability ?? state.config.reportProbability)) return;
   const lo = state.config.reportDelayMin, hi = state.config.reportDelayMax;
   const delay = (lo + Math.floor(rngValue(state, poolId, "delay") * (hi - lo + 1))) * 60;
   const at = second + delay;
@@ -391,7 +471,12 @@ function scheduleReport(state, second, poolId) {
  * at the boundary occur before advancing that interval. Nothing arrives merely
  * because another zero-second manual entry was submitted. */
 function boundary(state, second) {
-  if (second >= state.config.durationMinutes * 60 || state.boundarySecondThrough >= second) return;
+  if (state.boundarySecondThrough >= second) return;
+  if (memberWaveEnabled(state.config)) {
+    memberReleaseBoundary(state,second);
+    if (state.config.memberWave.herdingEnabled) advanceMemberBehavior(state.memberBehavior,second);
+  }
+  if (second >= state.config.durationMinutes * 60) return;
   const minute = Math.floor(second / 60);
   rowFor(state, minute);
   for (const [id, delta] of Object.entries(state.followChanges[second] || {}))
@@ -400,7 +485,7 @@ function boundary(state, second) {
   if (state.boundaryThrough < minute) {
     for (const p of state.config.pools) {
       const ledger = state.pools[p.id];
-      if (state.config.model === "B") {
+      if (state.config.model === "B" && !state.memberReleaseLots?.[p.id]) {
         const release = p.releases.find((r) => r.minute === minute);
         if (release) {
           if (!p.rollover) {
@@ -426,6 +511,7 @@ function boundary(state, second) {
 function effectiveProbability(state, p, minute) {
   const ledger = state.pools[p.id];
   if (ledger.available <= 0 || ledger.remaining <= 0) return 0;
+  if (memberWaveEnabled(state.config)) return memberPoolPolicy(state.config,p,minute).configuredP;
   if (state.config.model === "D") {
     const scheduled = p.probabilitySchedule.find(
       (r) => minute >= r.start && minute < r.end,
@@ -438,6 +524,11 @@ function win(state, p, second, manual = false) {
   const minute = Math.floor(second / 60);
   const ledger = state.pools[p.id];
   const row = rowFor(state, minute);
+  if (state.memberReleaseLots?.[p.id]) consumeMemberLot(state.memberReleaseLots[p.id]);
+  if (memberWaveEnabled(state.config)) {
+    const metrics = memberMinuteMetrics(state,p.id,minute);
+    metrics.reportProbabilityWinSum += p.reportProbability ?? state.config.reportProbability;
+  }
   ledger.wins++;
   ledger.remaining--;
   ledger.available--;
@@ -474,7 +565,8 @@ function populationPool(state, p, second, entries) {
   state.totalEntries += entries;
   row.entries += entries;
   row.pools[p.id].entries += entries;
-  if (!entries || ledger.available <= 0) return;
+  if (!entries) return;
+  if (ledger.available <= 0) { recordMemberProbability(state,p,second,state.config.model === "C" ? null : 0,entries); return; }
   if (state.config.model === "C") {
     let i = lowerBound(p.winningPositions, previous + 1);
     while (
@@ -488,11 +580,14 @@ function populationPool(state, p, second, entries) {
     return;
   }
   const chance = effectiveProbability(state, p, second / 60);
-  if (chance <= 0) return;
+  if (chance <= 0) { recordMemberProbability(state,p,second,0,entries); return; }
   // Geometric failure gaps are an exact Bernoulli process, aggregated within a
   // second. There is no authored winner list or compulsory quota filling.
   if (chance === 1) {
-    for (let i = 0, n = Math.min(entries, ledger.available); i < n; i++)
+    const eligible = Math.min(entries,ledger.available);
+    recordMemberProbability(state,p,second,1,eligible);
+    recordMemberProbability(state,p,second,0,entries-eligible);
+    for (let i = 0, n = eligible; i < n; i++)
       win(state, p, second);
     return;
   }
@@ -504,6 +599,9 @@ function populationPool(state, p, second, entries) {
     if (position > entries) break;
     win(state, p, second);
   }
+  const eligible = ledger.available > 0 ? entries : Math.min(entries,position);
+  recordMemberProbability(state,p,second,chance,eligible);
+  recordMemberProbability(state,p,second,0,entries-eligible);
 }
 function positivePoisson(lambda, state, poolId) {
   if (lambda >= 1) {
@@ -529,6 +627,31 @@ function nextOccupiedSecond(state, poolId, second, rate) {
   const at = second + gap;
   return at < state.config.durationMinutes * 60 ? at : null;
 }
+function demandAt(state, second) {
+  const config = state.config, minute = Math.floor(second / 60);
+  const followMultipliers = Object.fromEntries(config.pools.map((p) => [p.id,
+    config.follow.enabled && (!memberWaveEnabled(config) || config.memberWave.herdingEnabled) ? Math.min(config.follow.maxMultiplier,
+      1 + Math.max(0, state.followActive[p.id]) * config.follow.growthPerReport) : 1,
+  ]));
+  const demandConfig = memberWaveEnabled(config) && !config.memberWave.demandEnabled ? {...config,demandShocks:[]} : config;
+  const baseDemand = demandRates(demandConfig, minute, followMultipliers);
+  const demand = memberWaveEnabled(config)
+    ? memberBehaviorRates(config,second,baseDemand,state.memberBehavior) : baseDemand;
+  return {demand,baseDemand,followMultipliers};
+}
+/** Read the same current arrival calculation used by population advancement.
+ * This computes no random arrivals, changes no queues and consumes no RNG. */
+export function inspectWaveDemand(state) {
+  assertState(state);
+  const {demand} = demandAt(state,state.nowSeconds);
+  if (state.nowSeconds >= state.config.durationMinutes*60 || state.nowSeconds < state.populationSkipUntilSeconds) {
+    const zeros = Object.fromEntries(state.config.pools.map(p => [p.id,0]));
+    return {...demand,rates:zeros,shares:{...zeros},totalRate:0,
+      pausedForLegacy:state.nowSeconds < state.populationSkipUntilSeconds,
+      ended:state.nowSeconds >= state.config.durationMinutes*60};
+  }
+  return demand;
+}
 function contextAt(state, second) {
   const minute = Math.floor(second / 60), config = state.config;
   let until = Math.min((minute + 1) * 60, config.durationMinutes * 60);
@@ -537,11 +660,11 @@ function contextAt(state, second) {
       const at = Number(key);
       if (at > second && at < until) until = at;
     }
-  const followMultipliers = Object.fromEntries(config.pools.map((p) => [p.id,
-    config.follow.enabled ? Math.min(config.follow.maxMultiplier,
-      1 + Math.max(0, state.followActive[p.id]) * config.follow.growthPerReport) : 1,
-  ]));
-  const demand = demandRates(config, minute, followMultipliers);
+  if (memberWaveEnabled(config)) {
+    const at = nextMemberBehaviorBoundary(config.memberWave.behavior,state.memberBehavior,second);
+    if (at !== null && at > second) until = Math.min(until,at);
+  }
+  const {demand,baseDemand,followMultipliers} = demandAt(state,second);
   const row = rowFor(state, minute);
   const traffic = config.traffic.find((r) => second / 60 >= r.start && second / 60 < r.end);
   const sum = config.pools.reduce((n, p) => n + p.weight, 0);
@@ -560,6 +683,13 @@ function contextAt(state, second) {
     state.arrivalCache[p.id] = {rate, at};
     arrivals[p.id] = at;
     Object.assign(row.pools[p.id], {expectedEntries: rate, followMultiplier: followMultipliers[p.id], demandShare: demand.shares[p.id]});
+    if (memberWaveEnabled(config)) {
+      const metrics = memberMinuteMetrics(state,p.id,minute);
+      metrics.memberDemand = {baseRate:baseDemand.rates[p.id],rate,
+        weightedRate:demand.memberBehavior?.weightedRates?.[p.id] ?? baseDemand.rates[p.id],
+        transferredRate:demand.memberBehavior?.transferRates?.[p.id] ?? 0, growthRate:demand.memberBehavior?.growthRates?.[p.id] ?? 0,
+        reportFollowRate:demand.memberBehavior?.reportFollowRates?.[p.id] ?? 0, plannedDemandRate:demand.memberBehavior?.plannedDemandRates?.[p.id] ?? 0};
+    }
   }
   return { until, rates: demand.rates, arrivals };
 }
@@ -594,7 +724,7 @@ export function createWave(rawConfig, seed = randomSeed()) {
     processedThrough: -1,
     boundaryThrough: -1,
     pools: Object.fromEntries(
-      config.pools.map((p) => [p.id, poolLedger(p, config.model)]),
+      config.pools.map((p) => [p.id, poolLedger(p, config.model, compileMemberReleases(config.memberWave,p).length > 0)]),
     ),
     series: [],
     manual: { count: 0, wins: 0, losses: 0, firstWin: null, history: [] },
@@ -617,6 +747,23 @@ export function createWave(rawConfig, seed = randomSeed()) {
       ]),
     ),
   };
+  if (memberWaveEnabled(config)) {
+    state.memberReleaseLots = {};
+    state.memberReleaseChanges = {};
+    for (const p of config.pools) {
+      const plan = compileMemberReleases(config.memberWave,p);
+      if (!plan.length) continue;
+      state.memberReleaseLots[p.id] = plan.map(r => ({...r, remaining:0, started:false, expired:false}));
+      for (let index = 0; index < plan.length; index++) {
+        const lot = plan[index];
+        for (const [at,type] of [[lot.start*60,"start"],[lot.end*60,"end"]]) {
+          if (type === "end" && lot.rollover) continue;
+          (state.memberReleaseChanges[at] ||= []).push({poolId:p.id,index,type});
+        }
+      }
+    }
+    state.memberBehavior = createMemberBehaviorState(config.memberWave.behavior);
+  }
   boundary(state, 0);
   return state;
 }
@@ -699,18 +846,26 @@ function manualMutable(state, poolId, advanceSeconds) {
   boundary(state, state.nowSeconds);
   const ledger = state.pools[p.id], before = ledgerSnapshot(ledger), manual = state.manual;
   const priorManual = {count: manual.count, wins: manual.wins, losses: manual.losses};
+  // Freeze rule and quota-lot provenance before this ticket can consume its last slot.
+  const memberPolicy = memberWaveEnabled(state.config) ? {
+    ...memberPoolPolicy(state.config,p,state.now),
+    activeReleaseRuleIds:(state.memberReleaseLots[p.id] ?? []).filter(r => r.started && state.now >= r.start && state.now < r.end).map(r=>r.id),
+    availableReleaseLots:memberAvailableLots(state,p.id),
+    carriedReleaseRuleIds:memberAvailableLots(state,p.id).filter(r=>r.carried).map(r=>r.id),
+  } : null;
   const row = rowFor(state, Math.floor(state.now));
   ledger.entries++; ledger.manualEntries++; row.entries++; row.manualEntries++;
   row.pools[p.id].entries++; row.pools[p.id].manualEntries++; state.totalEntries++;
   const isPosition = state.config.model === "C";
   const rngBefore = isPosition ? null : state.rng[p.id].manual;
   const random = isPosition ? null : rngValue(state, p.id, "manual");
-  const configuredP = isPosition ? null : state.config.model === "D"
+  const configuredP = isPosition ? null : memberPolicy ? memberPolicy.configuredP : state.config.model === "D"
     ? (p.probabilitySchedule.find((r) => state.now >= r.start && state.now < r.end)?.p ?? p.p) : p.p;
   const effectiveP = isPosition ? null : effectiveProbability(state, p, state.now);
   const matched = isPosition ? p.winningPositions.includes(ledger.entries) : null;
   const inventoryEligible = ledger.available > 0 && ledger.remaining > 0;
   const outcome = isPosition ? inventoryEligible && matched : random < effectiveP;
+  if (memberWaveEnabled(state.config)) recordMemberProbability(state,p,state.nowSeconds,effectiveP,1);
   if (outcome) win(state, p, state.nowSeconds, true);
   manual.count++; manual.wins += outcome ? 1 : 0; manual.losses += outcome ? 0 : 1;
   if (outcome && manual.firstWin === null) manual.firstWin = manual.count;
@@ -725,6 +880,7 @@ function manualMutable(state, poolId, advanceSeconds) {
     decision: {kind: isPosition ? "position" : "rng", random, rngBefore,
       rngAfter: isPosition ? null : state.rng[p.id].manual, entryIndex: ledger.entries, matched, inventoryEligible},
     remaining: ledger.remaining, available: ledger.available,
+    ...(memberPolicy ? {memberPolicy} : {}),
   });
   syncBalances(state, Math.floor(state.now));
   advanceSecondsMutable(state, step);
