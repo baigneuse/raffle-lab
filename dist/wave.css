@@ -1,6 +1,7 @@
 @import url("./wave-observations.css");
 @import url("./wave-trace.css");
 @import url("./wave-member.css");
+@import url("./wave-time.css");
 .wave-lab {
   --wave-border: #e5deef;
   --wave-ink: #59486c;
@@ -423,3 +424,9 @@
 .wave-lab .wave-storage-error {background:#fff6eb;border-color:#dfbc8e;color:#754c24;}
 .wave-lab .wave-storage-status .wave-actions {margin:10px 0 0;}
 .wave-lab .wave-storage-status button {min-height:44px;white-space:normal;}
+
+.wave-lab .wave-clock-controls {display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:14px 0;}
+.wave-lab .wave-clock-controls button {min-height:44px;}
+.wave-lab #wave-play-status {font-size:14px;line-height:1.6;}
+.wave-lab .wave-recent-table {min-width:650px;}
+.wave-lab #wave-recent-current {margin:16px 0;}

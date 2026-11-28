@@ -5,6 +5,7 @@
  * Empty seconds are skipped using exact Poisson occupancy probabilities.
  * Random helpers are shared with the original per-ticket engine. */
 import { hashSeed, nextRandom, randomSeed } from "./engine.js";
+import { normalizeResponseCurve, responseChanges } from "./wave-response.js";
 import {
   normalizeDemandShocks,
   demandRates,
@@ -217,6 +218,25 @@ export function normalizeWaveConfig(raw = {}) {
     },
     rollover: raw.rollover !== false,
   };
+  if (followRaw.responseCurve !== undefined)
+    config.follow.responseCurve = normalizeResponseCurve(followRaw.responseCurve,config.follow.durationMinutes*60);
+  if (raw.temporal !== undefined) {
+    if (!raw.temporal || typeof raw.temporal !== 'object' || Array.isArray(raw.temporal)) fail('Invalid temporal configuration');
+    const signals = raw.temporal.reportSignals ?? [];
+    if (!Array.isArray(signals) || signals.length > 1000) fail('Invalid assumed report signals');
+    const signalIds = new Set();
+    config.temporal = {enabled:raw.temporal.enabled === true,reportSignals:signals.map((row,index) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) fail('Invalid assumed report signal');
+      const id = identifier(row.id ?? `report-signal-${index+1}`,'report signal id');
+      if (signalIds.has(id)) fail('Duplicate report signal id');
+      signalIds.add(id);
+      const poolId = identifier(row.poolId,'report signal pool');
+      if (!ids.has(poolId)) fail('Unknown report signal pool');
+      return {id,second:int(row.second,0,0,durationMinutes*60-1,'report signal second'),poolId,
+        count:int(row.count,1,1,100000,'report signal count'),
+        source:String(row.source ?? 'scenario-assumption').slice(0,400),label:String(row.label ?? '').slice(0,400)};
+    }).sort((a,b) => a.second-b.second)};
+  }
   if (raw.memberWave !== undefined && raw.memberWave !== null) {
     config.memberWave = normalizeMemberWave(raw.memberWave, pools, durationMinutes);
     config.memberWave.behavior = normalizeMemberBehavior(raw.memberWave.behavior, pools, durationMinutes);
@@ -436,36 +456,95 @@ function shortenContext(state, second) {
   if (state.populationContext && second > state.nowSeconds)
     state.populationContext.until = Math.min(state.populationContext.until, second);
 }
-function publish(state, second, poolId, count) {
-  if (!count) return;
-  const row = rowFor(state, Math.floor(second / 60));
-  row.reports += count;
-  row.pools[poolId].reports += count;
-  state.pools[poolId].reports += count;
-  state.totalReports += count;
+function activateFollowers(state, second, poolId, count) {
   const f = state.config.follow;
   if (f.enabled && (!memberWaveEnabled(state.config) || state.config.memberWave.herdingEnabled)) {
-    const starts = second + Math.max(60, f.delayMinutes * 60);
-    const ends = starts + f.durationMinutes * 60;
-    for (const [at, delta] of [[starts, count], [ends, -count]]) {
+    // Legacy square windows retain their historical minimum one-minute delay.
+    // New response curves start no earlier than the next second, preventing recursive feedback.
+    const starts = second + Math.max(f.responseCurve ? 1 : 60, f.delayMinutes*60);
+    const changes = f.responseCurve ? responseChanges(f.responseCurve,f.durationMinutes*60,count)
+      : [{offsetSeconds:0,delta:count},{offsetSeconds:f.durationMinutes*60,delta:-count}];
+    for (const {offsetSeconds,delta} of changes) {
+      const at = starts+offsetSeconds;
       if (!state.followChanges[at]) state.followChanges[at] = {};
-      state.followChanges[at][poolId] = (has(state.followChanges[at], poolId) ? state.followChanges[at][poolId] : 0) + delta;
-      shortenContext(state, at);
+      state.followChanges[at][poolId] = (has(state.followChanges[at],poolId) ? state.followChanges[at][poolId] : 0)+delta;
+      shortenContext(state,at);
     }
   }
   if (memberWaveEnabled(state.config) && state.config.memberWave.herdingEnabled)
     for (const at of memberBehaviorOnReport(state.config,state.memberBehavior,second,poolId,count)) shortenContext(state,at);
 }
-function scheduleReport(state, second, poolId) {
-  const pool = state.config.pools.find(p => p.id === poolId);
-  if (rngValue(state, poolId, "report") >= (pool.reportProbability ?? state.config.reportProbability)) return;
-  const lo = state.config.reportDelayMin, hi = state.config.reportDelayMax;
-  const delay = (lo + Math.floor(rngValue(state, poolId, "delay") * (hi - lo + 1))) * 60;
-  const at = second + delay;
-  if (delay === 0) { publish(state, second, poolId, 1); return; }
-  if (!state.pendingReports[at]) state.pendingReports[at] = {};
-  state.pendingReports[at][poolId] = (has(state.pendingReports[at], poolId) ? state.pendingReports[at][poolId] : 0) + 1;
-  shortenContext(state, at);
+const temporalFields = ['entries','wins','reports','actualWins','visibleReports','reportSignals','unknownReportOrigins'];
+const emptyTemporalCounts = () => Object.fromEntries(temporalFields.map(key => [key,0]));
+function enableTemporalMutable(state) {
+  if (state.temporalActivity) return false;
+  state.temporalActivity = {fromSecond:Math.max(state.nowSeconds,state.populationSkipUntilSeconds || 0),buckets:{},pendingManualReports:{},
+    pendingUnknownReports:copy(state.pendingReports)};
+  return true;
+}
+function recordTemporal(state,second,poolId,values) {
+  const activity = state.temporalActivity;
+  if (!activity) return;
+  const bucket = activity.buckets[second] ||= {};
+  const counts = bucket[poolId] ||= emptyTemporalCounts();
+  for (const key of temporalFields) counts[key] += values[key] || 0;
+}
+function pruneTemporal(state,second) {
+  if (!state.temporalActivity) return;
+  const cutoff = second-1800;
+  for (const at of Object.keys(state.temporalActivity.buckets))
+    if (Number(at) < cutoff) delete state.temporalActivity.buckets[at];
+}
+/** Exact past windows are half-open [max(0, now-window), now). Events already
+ * visible at the current boundary are deliberately excluded, as is this ticket.
+ * entries/wins/reports describe background participants; actualWins/visibleReports
+ * also include earlier manual origins. Unknown legacy report origins stay unknown. */
+export function inspectWaveRecent(state,poolId) {
+  assertState(state);
+  if (!state.config.pools.some(pool => pool.id === poolId)) fail('Unknown wave pool');
+  const activity = state.temporalActivity;
+  const now = state.nowSeconds;
+  const windows = [5,15,30].map(minutes => {
+    const start = Math.max(0,now-minutes*60), end=now;
+    const all=emptyTemporalCounts(),pool=emptyTemporalCounts();
+    if (activity) for (const [at,byPool] of Object.entries(activity.buckets)) {
+      if (Number(at) < start || Number(at) >= end) continue;
+      for (const [id,counts] of Object.entries(byPool)) for (const key of temporalFields) {
+        all[key] += counts[key]; if (id === poolId) pool[key] += counts[key];
+      }
+    }
+    const complete = !!activity && activity.fromSecond <= start;
+    const presented = counts => !complete ? Object.fromEntries(temporalFields.map(key => [key,null]))
+      : {...counts,reports:counts.unknownReportOrigins ? null : counts.reports};
+    return {minutes,startSecond:start,endSecond:end,
+      coverageSeconds:activity ? Math.max(0,end-Math.max(start,activity.fromSecond)) : 0,
+      complete,pool:presented(pool),all:presented(all)};
+  });
+  return {tracked:!!activity,nowSeconds:now,poolId,trackedFromSecond:activity?.fromSecond ?? null,
+    windowConvention:'[startSecond,endSecond)',windows};
+}
+function publish(state, second, poolId, count, manualCount=0, unknownCount=0) {
+  if (!count) return;
+  const row = rowFor(state,Math.floor(second/60));
+  row.reports += count; row.pools[poolId].reports += count;
+  state.pools[poolId].reports += count; state.totalReports += count;
+  recordTemporal(state,second,poolId,{visibleReports:count,reports:Math.max(0,count-manualCount-unknownCount),unknownReportOrigins:unknownCount});
+  activateFollowers(state,second,poolId,count);
+}
+function scheduleReport(state,second,poolId,manual=false) {
+  const pool=state.config.pools.find(p => p.id === poolId);
+  if (rngValue(state,poolId,'report') >= (pool.reportProbability ?? state.config.reportProbability)) return;
+  const lo=state.config.reportDelayMin,hi=state.config.reportDelayMax;
+  const delay=(lo+Math.floor(rngValue(state,poolId,'delay')*(hi-lo+1)))*60;
+  const at=second+delay;
+  if (delay === 0) { publish(state,second,poolId,1,manual ? 1 : 0); return; }
+  if (!state.pendingReports[at]) state.pendingReports[at]={};
+  state.pendingReports[at][poolId]=(has(state.pendingReports[at],poolId) ? state.pendingReports[at][poolId] : 0)+1;
+  if (manual && state.temporalActivity) {
+    const pending=state.temporalActivity.pendingManualReports;
+    (pending[at] ||= {})[poolId]=(pending[at][poolId] || 0)+1;
+  }
+  shortenContext(state,at);
 }
 /** Boundary controls precede arrivals in [second, second + 1). Manual entries
  * at the boundary occur before advancing that interval. Nothing arrives merely
@@ -479,10 +558,13 @@ function boundary(state, second) {
   if (second >= state.config.durationMinutes * 60) return;
   const minute = Math.floor(second / 60);
   rowFor(state, minute);
-  for (const [id, delta] of Object.entries(state.followChanges[second] || {}))
+  for (const [id,delta] of Object.entries(state.followChanges[second] || {})) {
     state.followActive[id] += delta;
+    if (state.config.follow.responseCurve && Math.abs(state.followActive[id]) < 1e-10) state.followActive[id]=0;
+  }
   delete state.followChanges[second];
   if (state.boundaryThrough < minute) {
+    pruneTemporal(state,second);
     for (const p of state.config.pools) {
       const ledger = state.pools[p.id];
       if (state.config.model === "B" && !state.memberReleaseLots?.[p.id]) {
@@ -502,9 +584,20 @@ function boundary(state, second) {
     }
     state.boundaryThrough = minute;
   }
-  for (const [id, count] of Object.entries(state.pendingReports[second] || {}))
-    publish(state, second, id, count);
+  for (const signal of state.reportSignalQueue?.[second] || []) {
+    state.reportSignalsSeen.push({...signal});
+    recordTemporal(state,second,signal.poolId,{reportSignals:signal.count});
+    activateFollowers(state,second,signal.poolId,signal.count);
+  }
+  if (state.reportSignalQueue) delete state.reportSignalQueue[second];
+  for (const [id,count] of Object.entries(state.pendingReports[second] || {}))
+    publish(state,second,id,count,state.temporalActivity?.pendingManualReports[second]?.[id] || 0,
+      state.temporalActivity?.pendingUnknownReports[second]?.[id] || 0);
   delete state.pendingReports[second];
+  if (state.temporalActivity) {
+    delete state.temporalActivity.pendingManualReports[second];
+    delete state.temporalActivity.pendingUnknownReports[second];
+  }
   state.boundarySecondThrough = second;
   syncBalances(state, minute);
 }
@@ -544,7 +637,8 @@ function win(state, p, second, manual = false) {
     ledger.emptyAt.push(second / 60);
   if (ledger.remaining === 0 && ledger.exhaustedAt === null)
     ledger.exhaustedAt = second / 60;
-  scheduleReport(state, second, p.id);
+  recordTemporal(state,second,p.id,{actualWins:1,wins:manual ? 0 : 1});
+  scheduleReport(state,second,p.id,manual);
 }
 function lowerBound(values, target) {
   let low = 0,
@@ -566,6 +660,7 @@ function populationPool(state, p, second, entries) {
   row.entries += entries;
   row.pools[p.id].entries += entries;
   if (!entries) return;
+  recordTemporal(state,second,p.id,{entries});
   if (ledger.available <= 0) { recordMemberProbability(state,p,second,state.config.model === "C" ? null : 0,entries); return; }
   if (state.config.model === "C") {
     let i = lowerBound(p.winningPositions, previous + 1);
@@ -655,7 +750,7 @@ export function inspectWaveDemand(state) {
 function contextAt(state, second) {
   const minute = Math.floor(second / 60), config = state.config;
   let until = Math.min((minute + 1) * 60, config.durationMinutes * 60);
-  for (const pending of [state.pendingReports, state.followChanges])
+  for (const pending of [state.pendingReports,state.followChanges,state.reportSignalQueue || {}])
     for (const key of Object.keys(pending)) {
       const at = Number(key);
       if (at > second && at < until) until = at;
@@ -764,7 +859,12 @@ export function createWave(rawConfig, seed = randomSeed()) {
     }
     state.memberBehavior = createMemberBehaviorState(config.memberWave.behavior);
   }
-  boundary(state, 0);
+  if (config.temporal?.enabled) {
+    enableTemporalMutable(state);
+    state.reportSignalQueue={}; state.reportSignalsSeen=[];
+    for (const signal of config.temporal.reportSignals) (state.reportSignalQueue[signal.second] ||= []).push({...signal});
+  }
+  boundary(state,0);
   return state;
 }
 function assertState(state) {
@@ -809,7 +909,8 @@ function advanceSecondsMutable(state, seconds) {
   state.now = state.nowSeconds / 60;
   state.processedThrough = Math.floor(state.nowSeconds / 60) - 1;
   if (state.populationContext?.until <= state.nowSeconds) state.populationContext = null;
-  boundary(state, state.nowSeconds);
+  boundary(state,state.nowSeconds);
+  pruneTemporal(state,state.nowSeconds);
   return state;
 }
 function currentState(state) {
@@ -845,7 +946,8 @@ function manualMutable(state, poolId, advanceSeconds) {
   if (state.totalEntries >= WAVE_LIMITS.actualEntries) fail("Wave exceeds 20 million applications");
   boundary(state, state.nowSeconds);
   const ledger = state.pools[p.id], before = ledgerSnapshot(ledger), manual = state.manual;
-  const priorManual = {count: manual.count, wins: manual.wins, losses: manual.losses};
+  const priorManual = {count:manual.count,wins:manual.wins,losses:manual.losses};
+  const recentActivity = state.temporalActivity ? inspectWaveRecent(state,poolId) : null;
   // Freeze rule and quota-lot provenance before this ticket can consume its last slot.
   const memberPolicy = memberWaveEnabled(state.config) ? {
     ...memberPoolPolicy(state.config,p,state.now),
@@ -881,6 +983,7 @@ function manualMutable(state, poolId, advanceSeconds) {
       rngAfter: isPosition ? null : state.rng[p.id].manual, entryIndex: ledger.entries, matched, inventoryEligible},
     remaining: ledger.remaining, available: ledger.available,
     ...(memberPolicy ? {memberPolicy} : {}),
+    ...(recentActivity ? {recentActivity} : {}),
   });
   syncBalances(state, Math.floor(state.now));
   advanceSecondsMutable(state, step);
@@ -892,6 +995,38 @@ export function manualWaveDraw(state, poolId, options = {}) {
   manualMutable(next, poolId, step);
   next.actions.push({ type: "manual", poolId, advanceSeconds: step });
   return next;
+}
+/** Enable precise future activity tracking without altering historical config or records.
+ * Existing pending report origins are unknown, not guessed from current counters. */
+export function enableTemporalTracking(state) {
+  const next=currentState(state);
+  if (enableTemporalMutable(next)) next.actions.push({type:'temporal-enable'});
+  return next;
+}
+/** A UI runner owns one detached world and avoids a whole-world copy per click/tick.
+ * Its shared state must not be mutated by callers. Saved snapshots still need cloning.
+ * A rare failed operation restores its preceding replayable state before rethrowing. */
+export function createWaveRunner(source) {
+  let state=currentState(source);
+  const transact=operation => {
+    const actionCount=state.actions.length;
+    try { operation(); return state; }
+    catch(error) {
+      const restored=rebuildFromActions({...state,actions:state.actions.slice(0,actionCount)});
+      for (const key of Object.keys(state)) delete state[key];
+      Object.assign(state,restored);
+      throw error;
+    }
+  };
+  return {
+    get state(){return state;},
+    advance(seconds){return transact(() => {advanceSecondsMutable(state,seconds);state.actions.push({type:'advance',seconds});});},
+    draw(poolId,options={}){return transact(() => {
+      const step=options.advanceSeconds ?? minuteSeconds(options.advanceMinutes ?? 1,'manual time step');
+      manualMutable(state,poolId,step);state.actions.push({type:'manual',poolId,advanceSeconds:step});
+    });},
+    enableTemporal(){return transact(() => {if(enableTemporalMutable(state))state.actions.push({type:'temporal-enable'});});},
+  };
 }
 export function runWave(config, seed) {
   const state = createWave(config, seed);
@@ -988,25 +1123,26 @@ export function summarizeWave(state) {
     peakReports: observed.reduce((max, row) => Math.max(max, row.reports), 0),
   };
 }
+function rebuildFromActions(state) {
+  let rebuilt=state.legacyBase ? migrateWaveState(state.legacyBase,state.legacyContext) : createWave(state.config,state.seed);
+  for (const action of state.actions) {
+    if (action.type === 'advance') {
+      advanceSecondsMutable(rebuilt,action.seconds ?? minuteSeconds(action.minutes)); rebuilt.actions.push(copy(action));
+    } else if (action.type === 'manual') {
+      manualMutable(rebuilt,action.poolId,action.advanceSeconds ?? minuteSeconds(action.advanceMinutes)); rebuilt.actions.push(copy(action));
+    } else if (action.type === 'fork') forkMutable(rebuilt,action.seed);
+    else if (action.type === 'temporal-enable') {enableTemporalMutable(rebuilt);rebuilt.actions.push(copy(action));}
+    else fail('Unknown wave action');
+  }
+  return rebuilt;
+}
 export function replayWave(state) {
   if (state?.version === 1) return replayLegacyWave(state);
   try {
     assertState(state);
-    if (!Array.isArray(state.actions) || state.actions.length > 200000) fail("Invalid wave actions");
-    let rebuilt = state.legacyBase ? migrateWaveState(state.legacyBase, state.legacyContext) : createWave(state.config, state.seed);
-    for (const action of state.actions) {
-      if (action.type === "advance") {
-        advanceSecondsMutable(rebuilt, action.seconds ?? minuteSeconds(action.minutes));
-        rebuilt.actions.push(copy(action));
-      } else if (action.type === "manual") {
-        manualMutable(rebuilt, action.poolId, action.advanceSeconds ?? minuteSeconds(action.advanceMinutes));
-        rebuilt.actions.push(copy(action));
-      } else if (action.type === "fork") forkMutable(rebuilt, action.seed);
-      else fail("Unknown wave action");
-    }
-    const valid = JSON.stringify(rebuilt) === JSON.stringify(state);
-    return {valid,state:rebuilt,mismatches:valid?[]:["Wave state does not match the seed and action log"]};
-  } catch (error) {
-    return {valid:false,state:null,mismatches:[error.message]};
-  }
+    if (!Array.isArray(state.actions) || state.actions.length > 200000) fail('Invalid wave actions');
+    const rebuilt=rebuildFromActions(state);
+    const valid=JSON.stringify(rebuilt) === JSON.stringify(state);
+    return {valid,state:rebuilt,mismatches:valid?[]:['Wave state does not match the seed and action log']};
+  } catch(error) {return {valid:false,state:null,mismatches:[error.message]};}
 }

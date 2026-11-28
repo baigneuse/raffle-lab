@@ -1,3 +1,4 @@
+import { normalizeResponseCurve, responseChanges } from './wave-response.js';
 /** Member demand is participant behavior, never a lottery threshold.
  * Existing demandRates supplies the starting arrivals. Popularity reweights its
  * shares; simultaneous transfers conserve that total; explicit growth adds to it.
@@ -73,13 +74,18 @@ export function normalizeMemberBehavior(raw, pools, durationMinutes) {
     if (end <= start) fail("Member behavior plan end must follow its start");
     return { start, end, fraction: numeric(row.fraction, 0.5, 0, 1, "plan fraction") };
   });
-  const followRules = normalizeRows("followRules", (row) => ({
-    source: normalizeSelector(row.source, "report source", true),
-    fractionPerReport: numeric(row.fractionPerReport, 0.02, 0, 1, "fraction per report"),
-    maxFraction: numeric(row.maxFraction, 0.5, 0, 1, "maximum fraction"),
-    delaySeconds: numeric(row.delaySeconds, 60, 0, durationMinutes * 60, "report response delay", true),
-    durationSeconds: numeric(row.durationSeconds, 1800, 1, 86400 * 60, "report response duration", true),
-  }));
+  const followRules = normalizeRows("followRules", (row) => {
+    const durationSeconds = numeric(row.durationSeconds, 1800, 1, 86400 * 60, "report response duration", true);
+    const responseCurve = normalizeResponseCurve(row.responseCurve,durationSeconds);
+    return {
+      source: normalizeSelector(row.source, "report source", true),
+      fractionPerReport: numeric(row.fractionPerReport, 0.02, 0, 1, "fraction per report"),
+      maxFraction: numeric(row.maxFraction, 0.5, 0, 1, "maximum fraction"),
+      delaySeconds: numeric(row.delaySeconds, 60, 0, durationMinutes * 60, "report response delay", true),
+      durationSeconds,
+      ...(responseCurve ? {responseCurve} : {}),
+    };
+  });
   return { enabled: raw.enabled === true, groupAttribution, baseMemberWeights, plans, followRules };
 }
 
@@ -125,7 +131,10 @@ export function memberBehaviorOnReport(config, state, second, poolId, count) {
     const start = second + Math.max(1, rule.delaySeconds);
     if (start >= config.durationMinutes * 60) continue;
     const end = start + rule.durationSeconds;
-    for (const [at, delta] of [[start, count * attribution], [end, -count * attribution]]) {
+    const changes = rule.responseCurve
+      ? responseChanges(rule.responseCurve,rule.durationSeconds,count*attribution).map(change => [start+change.offsetSeconds,change.delta])
+      : [[start,count*attribution],[end,-count*attribution]];
+    for (const [at, delta] of changes) {
       if (!state.changes[at]) state.changes[at] = {};
       state.changes[at][rule.id] = (has(state.changes[at], rule.id) ? state.changes[at][rule.id] : 0) + delta;
       boundaries.add(at);

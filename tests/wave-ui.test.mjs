@@ -107,6 +107,7 @@ await test("Wave UI manually submits exactly one ticket while competitors advanc
   const basic = "basic-record-sentinel";
   localStorage.setItem("raffle-lab-v1", basic);
   const start = apply(sampleConfig());
+  change("#wave-time-mode", "60"); // Explicit one-minute experiment; new runs default to 3 seconds.
   const poolId = stored().selectedPool;
   click("#wave-draw");
   const after = stored().session;

@@ -1,8 +1,13 @@
 import { probability, randomSeed } from "./engine.js";
 import { createWaveStorage } from "./wave-storage.js";
+import { createWaveClock } from "./wave-clock.js";
+import { recentActivityTable } from "./wave-recent-ui.js";
+import { renderWaveTimeLab, normalizeTimeView, stopTimeExperiment } from "./wave-time-ui.js";
 import { translateData } from "./data-i18n.js";
 import {
   normalizeWaveConfig,
+  createWaveRunner,
+  inspectWaveRecent,
   inspectWavePool,
   inspectWaveDemand,
   createWave,
@@ -45,7 +50,12 @@ const clockAt = (config, minute) => {
   return Number.isFinite(date.valueOf()) ? date.toISOString().slice(0, 19).replace("T", " ") : "";
 };
 // Persist an explicit data schema, never DOM nodes, workers or UI callbacks.
-const durableKeys = ['version','draft','session','selectedPool','metric','scenario','clickMinutes','clickSeconds','timeMode','binMinutes','experimentOptions','dirty','advancedText','draftSeed','trace','memberView','memberRuleSerial','shockEdited'];
+const durableKeys = ['version','draft','session','selectedPool','metric','scenario','clickMinutes','clickSeconds','timeMode','binMinutes','experimentOptions','dirty','advancedText','draftSeed','trace','memberView','memberRuleSerial','shockEdited','timeView','entryScenario','playSpeed'];
+const normalizeEntryGoal = (value, config, count) => value && typeof value === 'object' &&
+  Number.isInteger(value.manualStartCount) && value.manualStartCount >= 0 && value.manualStartCount <= count &&
+  Number.isInteger(value.tickets) && value.tickets > 0 && value.tickets <= 1000 &&
+  Number.isFinite(value.entryMinute) && value.entryMinute >= 0 && value.entryMinute <= config.durationMinutes &&
+  config.pools.some(p => p.id === value.entrySnapshot?.poolId) ? clone(value) : null;
 const durableData = runtime => Object.fromEntries(durableKeys.filter(key => runtime[key] !== undefined).map(key => [key,runtime[key]]));
 function restoreSavedWave(runtime, saved, event) {
   if (!saved) return;
@@ -63,11 +73,11 @@ function restoreSavedWave(runtime, saved, event) {
   catch { memberView = normalizeMemberView(null,event,config.durationMinutes); }
   const seconds = Number.isInteger(saved.clickSeconds) && saved.clickSeconds >= 0 && saved.clickSeconds <= 5184000
     ? saved.clickSeconds : Number.isInteger(saved.clickMinutes) && saved.clickMinutes >= 0 && saved.clickMinutes <= 60 ? saved.clickMinutes * 60 : 60;
-  Object.assign(runtime,durableData(saved),{session,draft,trace,memberView,advancedText,dirty,
+  Object.assign(runtime,durableData(saved),{session,draft,trace,memberView,advancedText,dirty,timeView:normalizeTimeView(saved.timeView,config),entryScenario:normalizeEntryGoal(saved.entryScenario,config,session.manual.count),
     clickSeconds:seconds,clickMinutes:seconds/60,
-    timeMode:saved.timeMode === 'custom' || ![0,1,5,10,30,60,300].includes(seconds) ? 'custom' : String(seconds),
+    timeMode:saved.timeMode === 'custom' || ![0,1,3,5,10,30,60,300].includes(seconds) ? 'custom' : String(seconds),
     selectedPool:config.pools.some(p => p.id === saved.selectedPool) ? saved.selectedPool : config.pools[0].id,
-    job:null,error:'',results:null,sensitivity:null});
+    job:null,error:'',results:null,sensitivity:null,playSpeed:[1,10,30,60,120].includes(saved.playSpeed)?saved.playSpeed:1});
 }
 const defaultsOptions = () => ({
   trials: 1000,
@@ -97,7 +107,7 @@ export function mountWaveLab(container, context) {
   } = context;
   let r = runtimes.get(event.id);
   if (!r) {
-    const draft = makeWavePreset(event, assumptions);
+    const draft = { ...makeWavePreset(event, assumptions), temporal: { enabled: true } };
     r = {
       version: 1,
       draft,
@@ -105,9 +115,10 @@ export function mountWaveLab(container, context) {
       selectedPool: draft.pools[0].id,
       metric: "reports",
       scenario: "random",
-      clickMinutes: 1,
-      clickSeconds: 60,
-      timeMode: "60",
+      clickMinutes: 3 / 60,
+      clickSeconds: 3,
+      timeMode: "3",
+      playSpeed: 1,
       binMinutes: 15,
       experimentOptions: defaultsOptions(),
       dirty: false,
@@ -225,17 +236,19 @@ export function mountWaveLab(container, context) {
       ),
     })[m];
   function save() {
+    clearTimeout(r.worldSaveTimer); r.worldSaveTimer = null; r.worldSavePending = false;
     if (r.storageLoading || r.storageLoadFailed || r.storageMemoryOnly) return Promise.resolve(false);
     return r.persistence.save(durableData(r));
   }
   function exportBackup() {
+    save();
     download('wave-' + event.id + '.json', {type:'raffle-wave',eventId:event.id,...durableData(r)});
   }
   function updateStorageStatus() {
     const host = q('.wave-storage-host');
     if (!host || r.mounted !== container) return;
     const status = r.persistence.status;
-    const state = r.storageMemoryOnly || r.storageLoadFailed ? 'error' : r.storageLoading ? 'loading' : status.state;
+    const state = r.storageMemoryOnly || r.storageLoadFailed ? 'error' : r.storageLoading ? 'loading' : r.worldSavePending ? 'saving' : status.state;
     const reasons = {
       quota: tr('浏览器的可用保存额度不足。','The browser has insufficient storage quota.','ブラウザーの保存可能容量が不足しています。'),
       blocked: tr('浏览器限制了本地保存权限。','The browser has restricted local storage access.','ブラウザーがローカル保存へのアクセスを制限しています。'),
@@ -270,6 +283,7 @@ export function mountWaveLab(container, context) {
     updateStorageStatus(); render();
     r.storageLoadPromise = Promise.resolve().then(() => r.persistence.load()).then(saved => {
       restoreSavedWave(r,saved,event);
+      r.clock?.setSpeed(r.playSpeed || 1);
       r.storageLoading = false;
       save();
     }).catch(e => {
@@ -293,6 +307,82 @@ export function mountWaveLab(container, context) {
     }
     r.traceRarity = null;
     r.traceRarityCount = null;
+  }
+  function scheduleWorldSave(playback = false) {
+    if (!playback && r.persistence.status.backend !== 'indexeddb') return save();
+    r.worldSavePending = true;
+    updateStorageStatus();
+    if (!r.worldSaveTimer) r.worldSaveTimer = setTimeout(() => save(), playback ? 1000 : 150);
+  }
+  function runner() {
+    if (!r.worldRunner || r.worldRunner.state !== r.session) {
+      r.worldRunner = createWaveRunner(r.session);
+      r.session = r.worldRunner.state;
+    }
+    r.worldRunner.enableTemporal();
+    return r.worldRunner;
+  }
+  function pauseWorld(reason = 'paused') {
+    r.clock?.pause(reason);
+    if (r.worldSavePending) save();
+  }
+  function clockControls() {
+    const status = r.clock?.status || {playing:false,speed:r.playSpeed || 1};
+    return `<div class="wave-clock-controls"><button id="wave-play-toggle" class="secondary" ${r.session.nowSeconds >= r.session.config.durationMinutes*60 ? 'disabled' : ''}>${status.playing?tr('暂停模拟时间','Pause simulated time','模擬時間を一時停止'):tr('播放模拟时间','Play simulated time','模擬時間を再生')}</button>${select('wave-clock-speed',tr('播放速度（模拟秒／实际秒）','Playback speed (simulated seconds / real second)','再生速度（模擬秒／実秒）'),[1,10,30,60,120].map(n=>[n,`${n}×`]),status.speed)}<span id="wave-play-status" data-playing="${status.playing}">${status.playing?tr('播放中：不点击也会有其他人応募','Playing: others enter even without your clicks','再生中：クリックしなくても他の参加者が応募'):tr('已暂停','Paused','一時停止中')}</span></div><p class="wave-subtle">${tr('播放和本人抽选间隔分别推进同一个世界。切到后台会暂停，返回后需重新播放；不会补算离开期间的时间。','Playback and your entry interval advance the same world independently. Leaving this page pauses playback; returning does not fast-forward or restart it.','再生と本人の応募間隔は、それぞれ同じ世界の時間を進めます。ページを離れると一時停止し、戻っても不在中の時間を追加したり自動再開したりしません。')}</p>`;
+  }
+  function updateClockStatus() {
+    const status = r.clock?.status;
+    if (!status) return;
+    const button=q('#wave-play-toggle'), text=q('#wave-play-status');
+    if(button){button.textContent=status.playing?tr('暂停模拟时间','Pause simulated time','模擬時間を一時停止'):tr('播放模拟时间','Play simulated time','模擬時間を再生');button.disabled=status.nowSeconds>=status.horizonSeconds;}
+    if(text){text.dataset.playing=String(status.playing);text.textContent=status.playing?tr('播放中：不点击也会有其他人応募','Playing: others enter even without your clicks','再生中：クリックしなくても他の参加者が応募'):tr('已暂停','Paused','一時停止中');}
+    if(status.reason==='ended' && r.lastRenderedSecond!==r.session.nowSeconds)refreshRunningViews(true);
+  }
+  function refreshRunningViews(force = false) {
+    if(r.mounted!==container || r.storageLoading || r.storageLoadFailed || !q('#wave-manual-panel')) return;
+    const clock=q('#wave-clock'), opportunity=q('#wave-current-opportunity'), balance=q('.wave-remaining');
+    if(clock)clock.textContent=clockAt(r.session.config,r.session.now);
+    if(opportunity)opportunity.textContent=tr('下一张当前有效机会','Current opportunity for the next entry','次の応募の現在の当選機会')+'：'+currentOpportunity(r.session.config,r.session.pools[r.selectedPool]);
+    const ledger=r.session.pools[r.selectedPool];
+    if(balance && ledger)balance.textContent=`${num(ledger.available)} / ${num(ledger.unreleased)} / ${num(ledger.discarded)}`;
+    if(q('#wave-draw'))q('#wave-draw').disabled=r.session.nowSeconds>=r.session.config.durationMinutes*60;
+    const now=context.clockOptions?.now?.() ?? performance.now();
+    if(!force && now-(r.lastWorldRender || 0)<500) return;
+    r.lastWorldRender=now;
+    // Keep the draw button and configuration inputs in place during playback.
+    // This preserves focus and touch targets while background events continue.
+    if(!force && ((document.activeElement?.matches('input,select,textarea') && document.activeElement?.closest('#wave-manual-panel')) || r.pointerInManual)) return;
+    const old=q('#wave-manual-panel');
+    if(old){r.lastRenderedSecond=r.session.nowSeconds;const recentOpen=q('#wave-recent-current')?.open;old.outerHTML=manualView();bindManualControls();if(recentOpen)q('#wave-recent-current').open=true;}
+    renderMemberPolicy(q('.wave-member-policy-host'),{runtime:r,event,locale});
+    const focused=document.activeElement;
+    if(!focused?.closest('.wave-trace-host'))renderWaveTrace(q('.wave-trace-host'),{runtime:r,event,locale,label,save,notify,download});
+    if(!focused?.closest('.wave-timeline'))updateTimeline();
+    if(!focused?.closest('.wave-member-host'))r.memberRefresh?.();
+    if(!focused?.closest('.wave-time-host'))r.timeRefresh?.();
+  }
+  function advanceWorld(seconds, playback = false) {
+    if(!seconds)return;
+    r.session=runner().advance(seconds);
+    clearRoundEstimate();
+    if(playback){scheduleWorldSave(true);refreshRunningViews(false);}
+  }
+  function worldAction(fn) {
+    try {
+      r.error='';
+      r.clock.runAction(fn);
+      clearRoundEstimate();
+      scheduleWorldSave();
+      refreshRunningViews(true);
+    }catch(e){error(e);}
+  }
+  function applyEntryScenario(prepared) {
+    pauseWorld('scenario');stopJob();stopMemberExperiment(r);stopTimeExperiment(r);clearRoundEstimate();
+    r.session=prepared.state;r.worldRunner=null;r.draft=clone(prepared.config);r.selectedPool=prepared.poolId;
+    r.clickSeconds=prepared.intervalSeconds;r.clickMinutes=prepared.intervalSeconds/60;r.timeMode=String(prepared.intervalSeconds);
+    r.entryScenario={entrySnapshot:prepared.entrySnapshot,entryMinute:prepared.entryMinute,tickets:prepared.tickets,manualStartCount:prepared.state.manual.count};
+    r.dirty=false;r.advancedText=null;r.draftSeed=null;r.results=null;r.sensitivity=null;r.memberResult=null;r.memberSensitivity=null;r.timeResult=null;
+    save();render();refreshObservationContext();
   }
   function act(fn) {
     try {
@@ -387,13 +477,14 @@ export function mountWaveLab(container, context) {
     r.dirty = true;
   }
   function applyDraft(allPools = false) {
+    pauseWorld('configuration');
     const previous = clone(r.draft);
     const previousAdvancedText = r.advancedText;
     let raw;
     try {
       if (allPools) selectDraftPools(event.pools.map((p) => p.id));
       else snapshotDraft();
-      raw = { ...r.draft, eventId: event.id, eventLabel: event.album || event.id };
+      raw = { ...r.draft, temporal: { ...r.draft.temporal, enabled: true }, eventId: event.id, eventLabel: event.album || event.id };
       const known = new Set(event.pools.map((p) => p.id));
       if (!raw.pools.every((p) => known.has(p.id)))
         throw Error(
@@ -418,6 +509,7 @@ export function mountWaveLab(container, context) {
       stopMemberExperiment(r);
       r.memberResult = null;
       r.memberSensitivity = null;
+      stopTimeExperiment(r); r.timeResult=null; r.entryScenario=null; r.worldRunner=null;
       r.session = next;
       r.draft = clone(normalized);
       r.selectedPool = normalized.pools.some((p) => p.id === r.selectedPool)
@@ -487,7 +579,7 @@ export function mountWaveLab(container, context) {
         ["hour", tr("每小时", "Per hour", "1時間あたり")],
       ],
       "minute",
-    )}${input("wave-report", tr("中奖后报告概率（%）", "Winner reporting probability (%)", "当選後の報告確率（%）"), d.reportProbability * 100, "number", 'min="0" max="100" step="1"')}${input("wave-delay-min", tr("最短报告延迟（分钟）", "Minimum report delay (minutes)", "最短報告遅延（分）"), d.reportDelayMin, "number", 'min="0" max="1440" step="1"')}${input("wave-delay-max", tr("最长报告延迟（分钟）", "Maximum report delay (minutes)", "最長報告遅延（分）"), d.reportDelayMax, "number", 'min="0" max="1440" step="1"')}<label class="wave-check"><input id="wave-rollover" type="checkbox" ${d.rollover ? "checked" : ""}>${tr("B 模型：未用名额滚动到下次释放", "Model B: carry unused quota forward", "モデルB：未使用枠を繰り越す")}</label></div><details><summary>${tr("参与变化、报告跟投与释放计划", "Traffic, report-driven demand and release schedules", "応募数の変化・報告による追随・枠解放計画")}</summary><div class="wave-grid">${area("wave-traffic", tr("応募量时间段 JSON：start/end 为距开始的分钟，区间左闭右开", "Traffic JSON: start/end are minutes from start; end is excluded", "応募数JSON：start/endは開始からの分数、endを含まない"), JSON.stringify(d.traffic, null, 2))}<label class="wave-check"><input id="wave-follow" type="checkbox" ${d.follow.enabled ? "checked" : ""}>${tr("已发布中奖消息触发跟投", "Published winning reports trigger follow-on entries", "投稿済み当選報告で追随応募が発生")}</label>${input("wave-growth", tr("每条消息带来的倍率增量", "Multiplier increase per report", "報告1件あたりの倍率増加"), d.follow.growthPerReport, "number", 'min="0" max="100" step="0.01"')}${input("wave-follow-delay", tr("跟投延迟（分钟）", "Follow-on delay (minutes)", "追随開始までの遅延（分）"), d.follow.delayMinutes, "number", 'min="0" max="1440" step="1"')}${input("wave-follow-duration", tr("跟投持续时间（分钟）", "Follow-on duration (minutes)", "追随の継続時間（分）"), d.follow.durationMinutes, "number", 'min="1" max="1440" step="1"')}${input("wave-follow-cap", tr("最高总参与倍率", "Maximum participation multiplier", "参加倍率の上限"), d.follow.maxMultiplier, "number", 'min="1" max="100" step="0.1"')}</div><p class="wave-subtle">${tr("只在消息真正发布后触发跟投；按分钟推进，所有同时刻事件使用固定顺序。中奖数、报告数与応募量分别记录。", "Follow-on demand begins only after reports are published. Minute-based events use a deterministic order. Wins, reports and entries are recorded separately.", "追随は報告が実際に投稿された後に発生します。分単位で同時刻の処理順を固定し、当選・報告・応募を別々に記録します。")}</p><div class="wave-actions"><button class="secondary" id="wave-sync-release">${tr("让各池在第 180 分钟同步释放", "Synchronize releases at minute 180", "開始180分後に各枠を同時解放")}</button><button class="secondary" id="wave-stagger-release">${tr("各池释放错开 15 分钟", "Stagger pool releases by 15 minutes", "各枠の解放を15分ずつずらす")}</button></div><p class="wave-subtle">${tr("上方按钮只修改草稿。每池完整时间表、中奖序号及独立释放量，可在下方高级 JSON 中编辑。", "These buttons edit the draft only. Edit per-pool probability schedules, winning positions and release amounts in the advanced JSON below.", "上のボタンは下書きのみ変更します。枠別の確率時間表、当選番号、解放数は下の詳細JSONで編集できます。")}</p></details><details><summary>${tr("选择奖池与独立参数（勾选后需应用）", "Select pools and parameters (apply after selecting)", "枠と個別パラメータを選択（選択後に適用）")} · ${d.pools.length}/${event.pools.length}</summary><div class="wave-field wave-filter"><input id="wave-pool-search" type="search" aria-label="${tr("筛选奖池", "Filter pools", "枠を絞り込み")}" placeholder="${tr("搜索成员、奖项或会场", "Search member, prize or venue", "メンバー・賞・会場で検索")}"></div><div class="wave-pool-picker">${event.pools.map((p) => `<label class="wave-check" data-wave-choice="${esc(p.id)}"><input type="checkbox" data-wave-enabled="${esc(p.id)}" ${d.pools.some((x) => x.id === p.id) ? "checked" : ""}><span>${esc(label(p))}</span></label>`).join("")}</div><div class="wave-actions"><button class="secondary" id="wave-pools-all">${tr("启用全部并重新开始", "Enable all and restart", "すべて有効にして最初から開始")}</button><button class="secondary" id="wave-pools-apply">${tr("应用所选并重新开始", "Apply selected pools and restart", "選択した枠を適用して最初から開始")}</button><button class="secondary" id="wave-pools-none">${tr("清空选择（待应用）", "Clear selection (pending)", "選択を解除（未適用）")}</button></div><p class="wave-subtle">${tr("参与份额按权重归一化。初始概率复用基础实验室的估计；这里的编辑仅影响 Wave 实验。", "Participation weights are normalized. Initial probabilities reuse the basic lab estimates; edits here affect only Wave experiments.", "参加比率は重みを正規化します。初期確率には基本ラボの推定を使用し、ここでの変更はWave実験のみに反映します。")}</p><div class="table-wrap"><table><thead><tr><th>${tr("奖池", "Pool", "枠")}</th><th>${tr("基础概率 %", "Base p %", "基本確率 %")}</th><th>${tr("总名额", "Capacity", "総枠数")}</th><th>${tr("参与权重", "Demand weight", "参加の重み")}</th></tr></thead><tbody>${d.pools.map((p) => `<tr data-wave-edit="${esc(p.id)}"><td class="wave-pool-heading">${esc(label(p))}</td><td><input data-field="p" type="number" min="0" max="100" step=".001" value="${(p.p * 100).toFixed(4)}" aria-label="${esc(label(p))} ${tr("概率", "probability", "確率")}"></td><td><input data-field="capacity" type="number" min="0" step="1" value="${p.capacity}" aria-label="${tr("总名额", "Capacity", "総枠数")}"></td><td><input data-field="weight" type="number" min="0" step=".1" value="${p.weight}" aria-label="${tr("参与权重", "Demand weight", "参加の重み")}"></td></tr>`).join("")}</tbody></table></div></details>${demandView()}<details><summary>${tr("高级配置 JSON · 独立奖池时间表", "Advanced JSON · per-pool schedules", "詳細JSON · 枠ごとの時間表")}</summary><p class="wave-subtle">${tr("p 为 0–1；releases 为 {minute,amount}；probabilitySchedule 为 {start,end,p}；winningPositions 为正整数応募序号。时间均是距模拟开始的分钟。修改 JSON 后应用时，将以 JSON 为完整配置。", "p is 0–1; releases use {minute,amount}; probabilitySchedule uses {start,end,p}; winningPositions is an array of positive entry indices. Times are minutes from simulation start. An edited JSON replaces the whole draft on apply.", "pは0〜1、releasesは{minute,amount}、probabilityScheduleは{start,end,p}、winningPositionsは正整数の応募番号です。時刻は開始からの分数です。JSONの編集を適用すると設定全体が置き換わります。")}</p>${area("wave-config", tr("完整配置（可导入其他事件结构）", "Complete configuration", "設定全体"), r.advancedText ?? JSON.stringify(d, null, 2))}</details><div class="wave-actions"><button class="wave-primary" id="wave-apply">${tr("应用配置并重新开始", "Apply configuration and restart", "設定を適用して開始")}</button><button class="secondary" id="wave-repeat">${tr("同种子重跑当前配置", "Restart current config with same seed", "現在の設定・同じシードで再実行")}</button><button class="secondary" id="wave-import">${tr("导入 Wave 备份", "Import Wave backup", "Wave バックアップを読み込む")}</button><input id="wave-import-file" class="hidden" type="file" accept="application/json"></div><div class="wave-status" id="wave-draft-status">${r.dirty ? tr("草稿已修改；当前运行仍使用原始配置。", "Draft changed; the current world still uses its original configuration.", "下書きが変更されました。現在の世界は元の設定で動作しています。") : tr("当前配置已应用。所有结果由模拟算法实际生成。", "Configuration applied. Every outcome is generated by the simulation algorithm.", "設定が適用されています。結果はすべてシミュレーション処理によって生成されます。")}</div></section>`;
+    )}${input("wave-report", tr("中奖后报告概率（%）", "Winner reporting probability (%)", "当選後の報告確率（%）"), d.reportProbability * 100, "number", 'min="0" max="100" step="1"')}${input("wave-delay-min", tr("最短报告延迟（分钟）", "Minimum report delay (minutes)", "最短報告遅延（分）"), d.reportDelayMin, "number", 'min="0" max="1440" step="1"')}${input("wave-delay-max", tr("最长报告延迟（分钟）", "Maximum report delay (minutes)", "最長報告遅延（分）"), d.reportDelayMax, "number", 'min="0" max="1440" step="1"')}<label class="wave-check"><input id="wave-rollover" type="checkbox" ${d.rollover ? "checked" : ""}>${tr("B 模型：未用名额滚动到下次释放", "Model B: carry unused quota forward", "モデルB：未使用枠を繰り越す")}</label></div><details><summary>${tr("参与变化、报告跟投与释放计划", "Traffic, report-driven demand and release schedules", "応募数の変化・報告による追随・枠解放計画")}</summary><div class="wave-grid">${area("wave-traffic", tr("応募量时间段 JSON：start/end 为距开始的分钟，区间左闭右开", "Traffic JSON: start/end are minutes from start; end is excluded", "応募数JSON：start/endは開始からの分数、endを含まない"), JSON.stringify(d.traffic, null, 2))}<label class="wave-check"><input id="wave-follow" type="checkbox" ${d.follow.enabled ? "checked" : ""}>${tr("已发布中奖消息触发跟投", "Published winning reports trigger follow-on entries", "投稿済み当選報告で追随応募が発生")}</label>${input("wave-growth", tr("每条消息带来的倍率增量", "Multiplier increase per report", "報告1件あたりの倍率増加"), d.follow.growthPerReport, "number", 'min="0" max="100" step="0.01"')}${input("wave-follow-delay", tr("跟投延迟（分钟）", "Follow-on delay (minutes)", "追随開始までの遅延（分）"), d.follow.delayMinutes, "number", 'min="0" max="1440" step="1"')}${input("wave-follow-duration", tr("跟投持续时间（分钟）", "Follow-on duration (minutes)", "追随の継続時間（分）"), d.follow.durationMinutes, "number", 'min="1" max="1440" step="1"')}${input("wave-follow-cap", tr("最高总参与倍率", "Maximum participation multiplier", "参加倍率の上限"), d.follow.maxMultiplier, "number", 'min="1" max="100" step="0.1"')}</div><p class="wave-subtle">${tr("只在消息真正发布后触发跟投；所有事件使用同一秒级时钟，同时刻事件按固定顺序处理。中奖数、报告数与応募量分别记录。", "Follow-on demand begins only after reports are published. All events use one second-based clock and a deterministic order. Wins, reports and entries are recorded separately.", "追随は報告が実際に投稿された後に発生します。すべてのイベントで同じ秒単位の時計と処理順を使い、当選・報告・応募を別々に記録します。")}</p><div class="wave-actions"><button class="secondary" id="wave-sync-release">${tr("让各池在第 180 分钟同步释放", "Synchronize releases at minute 180", "開始180分後に各枠を同時解放")}</button><button class="secondary" id="wave-stagger-release">${tr("各池释放错开 15 分钟", "Stagger pool releases by 15 minutes", "各枠の解放を15分ずつずらす")}</button></div><p class="wave-subtle">${tr("上方按钮只修改草稿。每池完整时间表、中奖序号及独立释放量，可在下方高级 JSON 中编辑。", "These buttons edit the draft only. Edit per-pool probability schedules, winning positions and release amounts in the advanced JSON below.", "上のボタンは下書きのみ変更します。枠別の確率時間表、当選番号、解放数は下の詳細JSONで編集できます。")}</p></details><details><summary>${tr("选择奖池与独立参数（勾选后需应用）", "Select pools and parameters (apply after selecting)", "枠と個別パラメータを選択（選択後に適用）")} · ${d.pools.length}/${event.pools.length}</summary><div class="wave-field wave-filter"><input id="wave-pool-search" type="search" aria-label="${tr("筛选奖池", "Filter pools", "枠を絞り込み")}" placeholder="${tr("搜索成员、奖项或会场", "Search member, prize or venue", "メンバー・賞・会場で検索")}"></div><div class="wave-pool-picker">${event.pools.map((p) => `<label class="wave-check" data-wave-choice="${esc(p.id)}"><input type="checkbox" data-wave-enabled="${esc(p.id)}" ${d.pools.some((x) => x.id === p.id) ? "checked" : ""}><span>${esc(label(p))}</span></label>`).join("")}</div><div class="wave-actions"><button class="secondary" id="wave-pools-all">${tr("启用全部并重新开始", "Enable all and restart", "すべて有効にして最初から開始")}</button><button class="secondary" id="wave-pools-apply">${tr("应用所选并重新开始", "Apply selected pools and restart", "選択した枠を適用して最初から開始")}</button><button class="secondary" id="wave-pools-none">${tr("清空选择（待应用）", "Clear selection (pending)", "選択を解除（未適用）")}</button></div><p class="wave-subtle">${tr("参与份额按权重归一化。初始概率复用基础实验室的估计；这里的编辑仅影响 Wave 实验。", "Participation weights are normalized. Initial probabilities reuse the basic lab estimates; edits here affect only Wave experiments.", "参加比率は重みを正規化します。初期確率には基本ラボの推定を使用し、ここでの変更はWave実験のみに反映します。")}</p><div class="table-wrap"><table><thead><tr><th>${tr("奖池", "Pool", "枠")}</th><th>${tr("基础概率 %", "Base p %", "基本確率 %")}</th><th>${tr("总名额", "Capacity", "総枠数")}</th><th>${tr("参与权重", "Demand weight", "参加の重み")}</th></tr></thead><tbody>${d.pools.map((p) => `<tr data-wave-edit="${esc(p.id)}"><td class="wave-pool-heading">${esc(label(p))}</td><td><input data-field="p" type="number" min="0" max="100" step=".001" value="${(p.p * 100).toFixed(4)}" aria-label="${esc(label(p))} ${tr("概率", "probability", "確率")}"></td><td><input data-field="capacity" type="number" min="0" step="1" value="${p.capacity}" aria-label="${tr("总名额", "Capacity", "総枠数")}"></td><td><input data-field="weight" type="number" min="0" step=".1" value="${p.weight}" aria-label="${tr("参与权重", "Demand weight", "参加の重み")}"></td></tr>`).join("")}</tbody></table></div></details>${demandView()}<details><summary>${tr("高级配置 JSON · 独立奖池时间表", "Advanced JSON · per-pool schedules", "詳細JSON · 枠ごとの時間表")}</summary><p class="wave-subtle">${tr("p 为 0–1；releases 为 {minute,amount}；probabilitySchedule 为 {start,end,p}；winningPositions 为正整数応募序号。时间均是距模拟开始的分钟。修改 JSON 后应用时，将以 JSON 为完整配置。", "p is 0–1; releases use {minute,amount}; probabilitySchedule uses {start,end,p}; winningPositions is an array of positive entry indices. Times are minutes from simulation start. An edited JSON replaces the whole draft on apply.", "pは0〜1、releasesは{minute,amount}、probabilityScheduleは{start,end,p}、winningPositionsは正整数の応募番号です。時刻は開始からの分数です。JSONの編集を適用すると設定全体が置き換わります。")}</p>${area("wave-config", tr("完整配置（可导入其他事件结构）", "Complete configuration", "設定全体"), r.advancedText ?? JSON.stringify(d, null, 2))}</details><div class="wave-actions"><button class="wave-primary" id="wave-apply">${tr("应用配置并重新开始", "Apply configuration and restart", "設定を適用して開始")}</button><button class="secondary" id="wave-repeat">${tr("同种子重跑当前配置", "Restart current config with same seed", "現在の設定・同じシードで再実行")}</button><button class="secondary" id="wave-import">${tr("导入 Wave 备份", "Import Wave backup", "Wave バックアップを読み込む")}</button><input id="wave-import-file" class="hidden" type="file" accept="application/json"></div><div class="wave-status" id="wave-draft-status">${r.dirty ? tr("草稿已修改；当前运行仍使用原始配置。", "Draft changed; the current world still uses its original configuration.", "下書きが変更されました。現在の世界は元の設定で動作しています。") : tr("当前配置已应用。所有结果由模拟算法实际生成。", "Configuration applied. Every outcome is generated by the simulation algorithm.", "設定が適用されています。結果はすべてシミュレーション処理によって生成されます。")}</div></section>`;
   }
   function defaultShock() {
     const d = r.draft,
@@ -632,14 +724,14 @@ export function mountWaveLab(container, context) {
   }
   function timeControl() {
     const seconds = r.clickSeconds ?? r.clickMinutes * 60;
-    const mode = r.timeMode || ([0, 1, 5, 10, 30, 60, 300].includes(seconds) ? String(seconds) : "custom");
+    const mode = r.timeMode || ([0, 1, 3, 5, 10, 30, 60, 300].includes(seconds) ? String(seconds) : "custom");
     return `<div id="wave-time-control" class="wave-time-control">${select(
-      "wave-time-mode", tr("每张応募之后推进时间", "Advance time after each entry", "1回応募した後に進める時間"),
+      "wave-time-mode", tr("本人抽选间隔", "Your entry interval", "本人の応募間隔"),
       [["0", tr("同一时刻连抽 · 0 秒", "Same-time burst · 0 seconds", "同時刻に連続応募 · 0秒")],
-       ...[1, 5, 10, 30].map(n => [String(n), `${n} ${tr("秒", "seconds", "秒")}`]),
+       ...[1, 3, 5, 10, 30].map(n => [String(n), `${n} ${tr("秒", "seconds", "秒")}`]),
        ["60", tr("1 分钟", "1 minute", "1分")], ["300", tr("5 分钟", "5 minutes", "5分")],
        ["custom", tr("自定义秒数", "Custom seconds", "秒数を指定")]], mode,
-    )}${mode === "custom" ? input("wave-click-seconds", tr("自定义间隔（秒）", "Custom interval (seconds)", "間隔（秒）"), seconds, "number", 'min="0" max="5184000" step="1"') : ""}<p class="wave-subtle" id="wave-time-description">${seconds === 0 ? tr("每次点击只抽 1 张，保持同一时刻；不会因额外时间流逝增加其他人的応募。", "Each click draws one ticket at the same time; no extra elapsed time means no additional background entries.", "クリックごとに同じ時刻で1枚応募します。時間が経過しないため、他の参加者の応募は増えません。") : tr(`先抽这张，再推进 ${seconds} 秒。时钟和当前名额显示推进后的状态。`, `Draw this ticket first, then advance ${seconds} seconds. The clock and current inventory show the state after advancing.`, `この1枚を抽選してから${seconds}秒進めます。時計と現在の枠数は時間経過後の状態です。`)}</p></div>`;
+    )}${mode === "custom" ? input("wave-click-seconds", tr("自定义间隔（秒）", "Custom interval (seconds)", "間隔（秒）"), seconds, "number", 'min="0" max="5184000" step="1"') : ""}<p class="wave-subtle" id="wave-time-description">${seconds === 0 ? tr("每次点击只抽 1 张，不额外推进时间。全局时钟播放或手动推进时，其他人仍按自己的响应窗口応募。", "Each click draws one ticket without adding elapsed time. Global playback or manual advancement still drives other participants on their own response schedules.", "クリックごとに時間を追加せず1枚応募します。全体時計の再生・手動進行では、他の参加者が独自の応答期間に従って応募します。") : tr(`先抽这张，再推进 ${seconds} 秒。时钟和当前名额显示推进后的状态。`, `Draw this ticket first, then advance ${seconds} seconds. The clock and current inventory show the state after advancing.`, `この1枚を抽選してから${seconds}秒進めます。時計と現在の枠数は時間経過後の状態です。`)}</p></div>`;
   }
   function currentOpportunity(config, ledger) {
     if (r.session.now >= config.durationMinutes) return tr("模拟已结束", "Simulation ended", "シミュレーション終了");
@@ -652,12 +744,12 @@ export function mountWaveLab(container, context) {
       m = s.manual,
       last = m.history.at(-1),
       pool = s.pools[r.selectedPool] || s.pools[c.pools[0].id];
-    return `<section class="panel content-panel"><div class="wave-manual"><div><h2>${tr("共享时间轴", "Shared timeline", "共有タイムライン")}</h2><div class="wave-clock" id="wave-clock">${esc(clockAt(c, s.now))}</div><p class="wave-subtle">UTC ${c.utcOffsetMinutes >= 0 ? "+" : ""}${num(c.utcOffsetMinutes / 60)} · ${num(s.now)} / ${num(c.durationMinutes)} ${tr("分钟", "minutes", "分")} · ${modelName(c.model)}</p><div class="wave-actions">${[5, 30, 60].map((n) => `<button class="secondary" data-wave-advance="${n}" ${s.now >= c.durationMinutes ? "disabled" : ""}>+${n} ${tr("分钟", "min", "分")}</button>`).join("")}<button class="secondary" id="wave-end" ${s.now >= c.durationMinutes ? "disabled" : ""}>${tr("推进至结束", "Advance to end", "終了まで進める")}</button></div><div class="wave-inline">${input("wave-jump", tr("推进到距开始第几分钟", "Advance to minute from start", "開始から指定分まで進める"), Math.ceil(s.now), "number", `min="${Math.ceil(s.now)}" max="${c.durationMinutes}" step="1"`)}<button class="secondary" id="wave-jump-button">${tr("推进", "Advance", "進める")}</button></div><p class="wave-subtle">${tr("推进会实际执行其他参与者的応募、发布延迟消息并消耗奖池。回到过去请同种子重新开始；不会跳过竞争者。", "Advancing runs other participants, publishes delayed reports and consumes inventory. Restart with the same seed to revisit the past; competing entries are never skipped.", "時間を進めると他の参加者が応募し、遅延した報告を投稿し、枠を消費します。過去へ戻るには同じシードで再実行します。競合応募を飛ばすことはありません。")}</p><div class="wave-metrics"><div class="wave-metric"><label>${tr("实际応募（含本人）", "Actual entries (all)", "実際の応募（全体）")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.entries, 0))}</strong></div><div class="wave-metric"><label>${tr("实际中奖", "Actual wins", "実際の当選")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.wins, 0))}</strong></div><div class="wave-metric"><label>${tr("已发布报告", "Published reports", "投稿済み報告")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.reports, 0))}</strong></div><div class="wave-metric"><label>${tr("总剩余名额", "Remaining inventory", "総残枠")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.remaining, 0))}</strong></div></div></div><div class="wave-ticketbox">${poolSelectionStatus()}<div class="wave-member-policy-host"></div>${select(
+    return `<section id="wave-manual-panel" class="panel content-panel"><div class="wave-manual"><div><h2>${tr("全局模拟时间", "Global simulation clock", "全体の模擬時計")}</h2><div class="wave-clock" id="wave-clock">${esc(clockAt(c, s.now))}</div><p class="wave-subtle">UTC ${c.utcOffsetMinutes >= 0 ? "+" : ""}${num(c.utcOffsetMinutes / 60)} · ${num(s.now)} / ${num(c.durationMinutes)} ${tr("分钟", "minutes", "分")} · ${modelName(c.model)}</p>${clockControls()}<div class="wave-actions">${[5, 15, 30, 60].map((n) => `<button class="secondary" data-wave-advance="${n}" ${s.now >= c.durationMinutes ? "disabled" : ""}>+${n} ${tr("分钟", "min", "分")}</button>`).join("")}<button class="secondary" id="wave-end" ${s.now >= c.durationMinutes ? "disabled" : ""}>${tr("推进至结束", "Advance to end", "終了まで進める")}</button></div><div class="wave-inline">${input("wave-jump", tr("推进到距开始第几分钟", "Advance to minute from start", "開始から指定分まで進める"), Math.ceil(s.now), "number", `min="${Math.ceil(s.now)}" max="${c.durationMinutes}" step="1"`)}<button class="secondary" id="wave-jump-button">${tr("推进", "Advance", "進める")}</button></div><div class="wave-inline">${input("wave-jump-time",tr("跳转至模拟当地时间","Advance to simulated local time","模擬現地時刻を指定"),clockAt(c,s.now).replace(" ","T"),"datetime-local",'step="1"')}<button class="secondary" id="wave-jump-time-button">${tr("推进至此时刻","Advance to this time","この時刻まで進める")}</button></div><p class="wave-subtle">${tr("推进会实际执行其他参与者的応募、发布延迟消息并消耗奖池。回到过去请同种子重新开始；不会跳过竞争者。", "Advancing runs other participants, publishes delayed reports and consumes inventory. Restart with the same seed to revisit the past; competing entries are never skipped.", "時間を進めると他の参加者が応募し、遅延した報告を投稿し、枠を消費します。過去へ戻るには同じシードで再実行します。競合応募を飛ばすことはありません。")}</p><div class="wave-metrics"><div class="wave-metric"><label>${tr("实际応募（含本人）", "Actual entries (all)", "実際の応募（全体）")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.entries, 0))}</strong></div><div class="wave-metric"><label>${tr("实际中奖", "Actual wins", "実際の当選")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.wins, 0))}</strong></div><div class="wave-metric"><label>${tr("已发布报告", "Published reports", "投稿済み報告")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.reports, 0))}</strong></div><div class="wave-metric"><label>${tr("总剩余名额", "Remaining inventory", "総残枠")}</label><strong>${num(Object.values(s.pools).reduce((n, p) => n + p.remaining, 0))}</strong></div></div></div><div class="wave-ticketbox">${poolSelectionStatus()}<div class="wave-member-policy-host"></div>${select(
       "wave-pool",
       tr("你的応募奖池", "Your entry pool", "あなたの応募枠"),
       c.pools.map((p) => [p.id, label(p)]),
       r.selectedPool,
-    )}${timeControl()}<p id="wave-current-opportunity" class="wave-subtle">${tr("下一张当前有效机会", "Current opportunity for the next entry", "次の応募の現在の当選機会")}：${currentOpportunity(c, pool)}</p><div id="wave-result" class="wave-result ${last?.outcome ? "won" : ""}" role="status" aria-live="polite">${last ? `${tr("第", "Entry", "第")} ${num(last.index)} ${tr("张", "", "回")} · <strong>${last.outcome ? tr("当选", "Won", "当選") : tr("落选", "Not selected", "落選")}</strong><br><span class="wave-subtle">${esc(clockAt(c, last.minute))} · ${tr("奖池累计序号", "Pool entry position", "枠の累計応募番号")} ${num(last.poolEntryIndex)} · ${tr("本张判定概率", "This entry’s effective probability", "この応募の判定確率")}：${(last.model || c.model) === "C" ? tr("不适用（按序号判定）", "Not applicable (entry-position rule)", "対象外（番号で判定）") : pct(last.effectiveP)}</span>` : tr("这一张的结果，由你点击后才产生。", "This entry is decided only when you click.", "この1回の結果は、クリックしたときに決まります。")}</div><button class="draw-btn" id="wave-draw" ${s.now >= c.durationMinutes ? "disabled" : ""}>${tr("応募 · 1 张", "Enter · 1 ticket", "応募 · 1枚")}</button><p class="wave-subtle">${tr("当前池可用 / 待释放 / 已过期", "Pool available / unreleased / expired", "この枠の利用可能 / 未解放 / 失効")}：<span class="wave-remaining">${num(pool?.available)} / ${num(pool?.unreleased)} / ${num(pool?.discarded)}</span></p><div class="wave-metrics"><div class="wave-metric"><label>${tr("本人応募", "Your entries", "自分の応募")}</label><strong>${num(m.count)}</strong></div><div class="wave-metric"><label>${tr("本人当选", "Your wins", "自分の当選")}</label><strong>${num(m.wins)}</strong></div><div class="wave-metric"><label>${tr("本人落选", "Your losses", "自分の落選")}</label><strong>${num(m.losses)}</strong></div><div class="wave-metric"><label>${tr("首次当选张数", "First winning entry", "初当選の応募番号")}</label><strong>${m.firstWin ?? "—"}</strong></div></div><button class="text-button" id="wave-replay">${tr("验证种子与历史回放", "Verify seeded history replay", "シードと履歴の再現を検証")}</button></div></div>${currentDemandTable()}<details><summary>${tr("逐池余额与手动応募历史", "Pool balances and manual history", "枠別残高と手動応募履歴")}</summary><div class="table-wrap"><table><thead><tr><th>${tr("奖池", "Pool", "枠")}</th><th>${tr("応募", "Entries", "応募")}</th><th>${tr("当选", "Wins", "当選")}</th><th>${tr("可用", "Available", "利用可能")}</th><th>${tr("待释放", "Unreleased", "未解放")}</th><th>${tr("已过期", "Expired", "失効")}</th><th>${tr("永久耗尽于", "Permanently depleted at", "完全に枯渇した時点")}</th></tr></thead><tbody>${c.pools
+    )}${timeControl()}<p id="wave-current-opportunity" class="wave-subtle">${tr("下一张当前有效机会", "Current opportunity for the next entry", "次の応募の現在の当選機会")}：${currentOpportunity(c, pool)}</p><div id="wave-result" class="wave-result ${last?.outcome ? "won" : ""}" role="status" aria-live="polite">${last ? `${tr("第", "Entry", "第")} ${num(last.index)} ${tr("张", "", "回")} · <strong>${last.outcome ? tr("当选", "Won", "当選") : tr("落选", "Not selected", "落選")}</strong><br><span class="wave-subtle">${esc(clockAt(c, last.minute))} · ${tr("奖池累计序号", "Pool entry position", "枠の累計応募番号")} ${num(last.poolEntryIndex)} · ${tr("本张判定概率", "This entry’s effective probability", "この応募の判定確率")}：${(last.model || c.model) === "C" ? tr("不适用（按序号判定）", "Not applicable (entry-position rule)", "対象外（番号で判定）") : pct(last.effectiveP)}</span>` : tr("这一张的结果，由你点击后才产生。", "This entry is decided only when you click.", "この1回の結果は、クリックしたときに決まります。")}</div><button class="draw-btn" id="wave-draw" ${s.now >= c.durationMinutes ? "disabled" : ""}>${tr("応募 · 1 张", "Enter · 1 ticket", "応募 · 1枚")}</button><p class="wave-subtle">${tr("当前池可用 / 待释放 / 已过期", "Pool available / unreleased / expired", "この枠の利用可能 / 未解放 / 失効")}：<span class="wave-remaining">${num(pool?.available)} / ${num(pool?.unreleased)} / ${num(pool?.discarded)}</span></p><div class="wave-metrics"><div class="wave-metric"><label>${tr("本人応募", "Your entries", "自分の応募")}</label><strong>${num(m.count)}</strong></div><div class="wave-metric"><label>${tr("本人当选", "Your wins", "自分の当選")}</label><strong>${num(m.wins)}</strong></div><div class="wave-metric"><label>${tr("本人落选", "Your losses", "自分の落選")}</label><strong>${num(m.losses)}</strong></div><div class="wave-metric"><label>${tr("首次当选张数", "First winning entry", "初当選の応募番号")}</label><strong>${m.firstWin ?? "—"}</strong></div></div><button class="text-button" id="wave-replay">${tr("验证种子与历史回放", "Verify seeded history replay", "シードと履歴の再現を検証")}</button></div></div>${currentDemandTable()}<details id="wave-recent-current"><summary>${tr("当前时刻之前的 5／15／30 分钟","The 5 / 15 / 30 minutes before now","現在までの5・15・30分")}</summary>${recentActivityTable(inspectWaveRecent(s,r.selectedPool),locale)}</details><details><summary>${tr("逐池余额与手动応募历史", "Pool balances and manual history", "枠別残高と手動応募履歴")}</summary><div class="table-wrap"><table><thead><tr><th>${tr("奖池", "Pool", "枠")}</th><th>${tr("応募", "Entries", "応募")}</th><th>${tr("当选", "Wins", "当選")}</th><th>${tr("可用", "Available", "利用可能")}</th><th>${tr("待释放", "Unreleased", "未解放")}</th><th>${tr("已过期", "Expired", "失効")}</th><th>${tr("永久耗尽于", "Permanently depleted at", "完全に枯渇した時点")}</th></tr></thead><tbody>${c.pools
       .map((p) => {
         const v = s.pools[p.id];
         return `<tr><td class="wave-pool-heading">${esc(label(p))}</td><td>${num(v.entries)}</td><td>${num(v.wins)}</td><td>${num(v.available)}</td><td>${num(v.unreleased)}</td><td>${num(v.discarded)}</td><td>${v.exhaustedAt === null ? "—" : esc(clockAt(c, v.exhaustedAt))}</td></tr>`;
@@ -968,7 +1060,7 @@ export function mountWaveLab(container, context) {
     if (r.mounted !== container || !container.isConnected) return;
     const main = q(".wave-main");
     if (r.storageLoading || r.storageLoadFailed) { main.innerHTML = ''; return; }
-    main.innerHTML = `${r.error ? `<div class="wave-error" role="alert">${esc(r.error)}</div>` : ""}${configView()}<div class="wave-member-config-host"></div>${manualView()}<div class="wave-trace-host"></div><div class="wave-timeline">${timelineContent()}</div><div class="wave-member-host"></div>${r.session.config.memberWave?.enabled ? `<p class="wave-note">${tr("下方基础对照会排除成员规则与成员行为，仅比较基础 A–D／需求假设。成员轮替及消融请使用上方成员实验区。", "The basic comparisons below exclude member rules and member behavior and isolate the base A–D/demand hypotheses. Use the member section above for rotation and ablations.", "下の基本比較はメンバー規則とメンバー行動を除外し、基本 A〜D・需要仮説のみを比較します。交代・除去実験は上のメンバー実験を使用してください。")}</p>` : ""}${experimentView()}`;
+    main.innerHTML = `${r.error ? `<div class="wave-error" role="alert">${esc(r.error)}</div>` : ""}${configView()}<div class="wave-member-config-host"></div>${manualView()}<div class="wave-trace-host"></div><div class="wave-time-host"></div><div class="wave-timeline">${timelineContent()}</div><div class="wave-member-host"></div>${r.session.config.memberWave?.enabled ? `<p class="wave-note">${tr("下方基础对照会排除成员规则与成员行为，仅比较基础 A–D／需求假设。成员轮替及消融请使用上方成员实验区。", "The basic comparisons below exclude member rules and member behavior and isolate the base A–D/demand hypotheses. Use the member section above for rotation and ablations.", "下の基本比較はメンバー規則とメンバー行動を除外し、基本 A〜D・需要仮説のみを比較します。交代・除去実験は上のメンバー実験を使用してください。")}</p>` : ""}${experimentView()}`;
     bind();
     renderWaveTrace(q(".wave-trace-host"), { runtime: r, event, locale, label, save, notify, download });
     renderMemberConfig(q(".wave-member-config-host"), { runtime: r, event, locale, label, assumptions, save,
@@ -977,6 +1069,8 @@ export function mountWaveLab(container, context) {
     });
     renderMemberPolicy(q(".wave-member-policy-host"), { runtime: r, event, locale });
     renderMemberLab(q(".wave-member-host"), { runtime: r, event, locale, label, save, download });
+    renderWaveTimeLab(q('.wave-time-host'),{runtime:r,event,locale,label,assumptions,save,download,
+      editDraft:mutate=>act(()=>{snapshotDraft();mutate(r.draft);r.advancedText=null;r.dirty=true;}),onApplyScenario:applyEntryScenario});
   }
   function updateTimeline() {
     const host = q(".wave-timeline");
@@ -1138,6 +1232,49 @@ export function mountWaveLab(container, context) {
     } catch (e) {
       error(e);
     }
+  }
+  function bindManualControls() {
+    const on=(id,fn,type='click')=>q('#'+id)?.addEventListener(type,fn);
+    on('wave-apply-near-pool',()=>act(()=>applyDraft()));
+    on('wave-pools-all-near',()=>act(()=>applyDraft(true)));
+    on('wave-pool',()=>{r.selectedPool=q('#wave-pool').value;save();refreshRunningViews(true);},'change');
+    on('wave-time-mode',()=>{r.timeMode=q('#wave-time-mode').value;if(r.timeMode!=='custom')r.clickSeconds=Number(r.timeMode);r.clickMinutes=r.clickSeconds/60;save();refreshRunningViews(true);},'change');
+    on('wave-click-seconds',()=>{const seconds=Number(q('#wave-click-seconds').value);if(Number.isInteger(seconds)&&seconds>=0&&seconds<=5184000){r.clickSeconds=seconds;r.clickMinutes=seconds/60;save();refreshRunningViews(true);}},'change');
+    on('wave-play-toggle',()=>{if(r.clock.status.playing){pauseWorld();refreshRunningViews(true);}else r.clock.start();});
+    on('wave-clock-speed',()=>{try{r.playSpeed=Number(q('#wave-clock-speed').value);r.clock.setSpeed(r.playSpeed);save();}catch(e){error(e);}},'change');
+    on('wave-draw',()=>{
+      const seconds=r.timeMode==='custom'?Number(q('#wave-click-seconds').value):r.clickSeconds;
+      worldAction(()=>{if(r.session.nowSeconds>=r.session.config.durationMinutes*60)return;r.session=runner().draw(r.selectedPool,{advanceSeconds:seconds});r.clickSeconds=seconds;r.clickMinutes=seconds/60;});
+    });
+    for(const el of container.querySelectorAll('[data-wave-advance]'))el.onclick=()=>worldAction(()=>advanceWorld(Math.min(Number(el.dataset.waveAdvance)*60,r.session.config.durationMinutes*60-r.session.nowSeconds)));
+    on('wave-end',()=>worldAction(()=>advanceWorld(r.session.config.durationMinutes*60-r.session.nowSeconds)));
+    const jump=second=>worldAction(()=>{
+      if(!Number.isInteger(second)||second<r.session.nowSeconds||second>r.session.config.durationMinutes*60)throw Error(tr('目标时刻必须在当前时刻与结束之间。','Target time must be between now and the horizon.','移動先は現在と終了の間で指定してください。'));
+      advanceWorld(second-r.session.nowSeconds);
+    });
+    on('wave-jump-button',()=>jump(Number(q('#wave-jump').value)*60));
+    on('wave-jump-time-button',()=>jump((Date.parse(q('#wave-jump-time').value+'Z')-Date.parse(r.session.config.startDateTime+'Z'))/1000));
+    q('#wave-manual-panel')?.addEventListener('pointerdown',()=>{r.pointerInManual=true;});
+    on("wave-replay", () => {
+      try {
+        const result = replayWave(r.session);
+        notify(
+          result.valid
+            ? tr(
+                "回放一致：时间、余额、随机数与手动历史均可复现。",
+                "Replay verified: time, inventory, randomness and manual history are reproducible.",
+                "再現を確認：時間、残枠、乱数、手動履歴が一致しました。",
+              )
+            : tr(
+                "回放不一致，请检查导入记录。",
+                "Replay mismatch; inspect the imported record.",
+                "再現に不一致があります。読み込んだ記録を確認してください。",
+              ),
+        );
+      } catch (e) {
+        error(e);
+      }
+    });
   }
   function bind() {
     const on = (id, fn, eventName = "click") => {
@@ -1332,99 +1469,15 @@ export function mountWaveLab(container, context) {
       );
     on("wave-apply", () => act(() => applyDraft()));
     on("wave-pools-apply", () => act(() => applyDraft()));
-    on("wave-apply-near-pool", () => act(() => applyDraft()));
-    on("wave-pools-all-near", () => act(() => applyDraft(true)));
     on("wave-repeat", () =>
       act(() => {
+        pauseWorld('restart'); stopTimeExperiment(r); r.timeResult=null; r.entryScenario=null; r.worldRunner=null;
         r.session = createWave(r.session.config, r.session.seed);
         r.results = null;
         r.sensitivity = null;
       }),
     );
-    on(
-      "wave-pool",
-      () => {
-        r.selectedPool = q("#wave-pool").value;
-        save();
-        render();
-      },
-      "change",
-    );
-    on("wave-time-mode", () => {
-      r.timeMode = q("#wave-time-mode").value;
-      if (r.timeMode !== "custom") r.clickSeconds = Number(r.timeMode);
-      r.clickMinutes = r.clickSeconds / 60;
-      save();
-      render();
-    }, "change");
-    on("wave-click-seconds", () => {
-      const seconds = Number(q("#wave-click-seconds").value);
-      if (Number.isInteger(seconds) && seconds >= 0 && seconds <= 5184000) {
-        r.clickSeconds = seconds;
-        r.clickMinutes = seconds / 60;
-        save();
-        render();
-      }
-    }, "change");
-    on("wave-draw", () => act(() => {
-      const seconds = r.timeMode === "custom" ? Number(q("#wave-click-seconds").value) : r.clickSeconds;
-      r.session = manualWaveDraw(r.session, r.selectedPool, { advanceSeconds: seconds });
-      r.clickSeconds = seconds;
-      r.clickMinutes = seconds / 60;
-    }));
-    for (const el of container.querySelectorAll("[data-wave-advance]"))
-      el.onclick = () =>
-        act(() => {
-          r.session = advanceWaveSeconds(r.session, Math.min(
-            Number(el.dataset.waveAdvance) * 60,
-            r.session.config.durationMinutes * 60 - r.session.nowSeconds,
-          ));
-        });
-    on("wave-end", () =>
-      act(() => {
-        r.session = advanceWaveSeconds(r.session,
-          r.session.config.durationMinutes * 60 - r.session.nowSeconds,
-        );
-      }),
-    );
-    on("wave-jump-button", () =>
-      act(() => {
-        const minute = Number(q("#wave-jump").value);
-        if (
-          !Number.isInteger(minute) ||
-          minute < r.session.now ||
-          minute > r.session.config.durationMinutes
-        )
-          throw Error(
-            tr(
-              "目标时刻必须在当前时刻与结束之间。",
-              "Target time must be between now and the horizon.",
-              "移動先は現在と終了の間で指定してください。",
-            ),
-          );
-        r.session = advanceWaveSeconds(r.session, minute * 60 - r.session.nowSeconds);
-      }),
-    );
-    on("wave-replay", () => {
-      try {
-        const result = replayWave(r.session);
-        notify(
-          result.valid
-            ? tr(
-                "回放一致：时间、余额、随机数与手动历史均可复现。",
-                "Replay verified: time, inventory, randomness and manual history are reproducible.",
-                "再現を確認：時間、残枠、乱数、手動履歴が一致しました。",
-              )
-            : tr(
-                "回放不一致，请检查导入记录。",
-                "Replay mismatch; inspect the imported record.",
-                "再現に不一致があります。読み込んだ記録を確認してください。",
-              ),
-        );
-      } catch (e) {
-        error(e);
-      }
-    });
+    bindManualControls();
     on("wave-export", exportBackup);
     on("wave-results-export", () =>
       download("wave-statistics-" + event.id + ".json", {
@@ -1489,6 +1542,7 @@ export function mountWaveLab(container, context) {
           const nextScenario = WAVE_SCENARIOS.includes(data.scenario)
             ? data.scenario
             : "random";
+          pauseWorld('import');stopTimeExperiment(r);r.timeResult=null;r.entryScenario=normalizeEntryGoal(data.entryScenario,config,data.session.manual.count);r.timeView=normalizeTimeView(data.timeView,config);r.worldRunner=null;
           stopJob();
           stopMemberExperiment(r);
           clearRoundEstimate();
@@ -1505,7 +1559,7 @@ export function mountWaveLab(container, context) {
           r.clickSeconds = Number.isInteger(data.clickSeconds) && data.clickSeconds >= 0 && data.clickSeconds <= 5184000
             ? data.clickSeconds : Number.isInteger(data.clickMinutes) && data.clickMinutes >= 0 && data.clickMinutes <= 60 ? data.clickMinutes * 60 : 60;
           r.clickMinutes = r.clickSeconds / 60;
-          r.timeMode = [0,1,5,10,30,60,300].includes(r.clickSeconds) ? String(r.clickSeconds) : "custom";
+          r.timeMode = [0,1,3,5,10,30,60,300].includes(r.clickSeconds) ? String(r.clickSeconds) : "custom";
           r.trace = nextTrace;
           r.memberView = nextMemberView;
           r.memberResult = null;
@@ -1605,6 +1659,14 @@ export function mountWaveLab(container, context) {
       },
     });
   }
+  r.clock?.dispose();
+  r.clock=createWaveClock({...context.clockOptions,getState:()=>r.session,advance:seconds=>advanceWorld(seconds,true),speed:r.playSpeed || 1,
+    onStatus:updateClockStatus,onError:error});
+  const onVisibility=()=>{r.clock.setHidden(document.hidden);if(document.hidden && r.worldSavePending)save();if(!document.hidden)refreshRunningViews(true);};
+  const onPointerUp=()=>{r.pointerInManual=false;};
+  const onPageHide=()=>{pauseWorld('hidden');save();};
+  document.addEventListener('visibilitychange',onVisibility);document.addEventListener('pointerup',onPointerUp);document.addEventListener('pointercancel',onPointerUp);window.addEventListener('pagehide',onPageHide);
+  onVisibility();
   r.refresh = render;
   r.storageRefresh = updateStorageStatus;
   r.storageLoaded = () => { render(); refreshObservationContext(); };
@@ -1613,6 +1675,8 @@ export function mountWaveLab(container, context) {
   if (r.storageLoading) loadSavedProgress();
   else { save(); refreshObservationContext(); }
   return () => {
+    pauseWorld('unmounted');r.clock.dispose();stopTimeExperiment(r);
+    document.removeEventListener('visibilitychange',onVisibility);document.removeEventListener('pointerup',onPointerUp);document.removeEventListener('pointercancel',onPointerUp);window.removeEventListener('pagehide',onPageHide);
     observationCleanup?.();
     save();
     if (r.mounted === container) {
@@ -1622,6 +1686,7 @@ export function mountWaveLab(container, context) {
       r.memberRefresh = null;
       r.storageRefresh = null;
       r.storageLoaded = null;
+      r.timeRefresh = null;
     }
   };
 }

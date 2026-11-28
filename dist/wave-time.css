@@ -1,0 +1,15 @@
+.wave-lab .wave-time-panel > summary {font-size:17px;font-weight:500;line-height:1.7;}
+.wave-lab .wave-time-section {margin-top:22px;padding-top:18px;border-top:1px solid var(--wave-border);}
+.wave-lab .wave-time-panel .wave-grid {margin:14px 0;}
+.wave-lab .wave-time-panel input,.wave-lab .wave-time-panel select,.wave-lab .wave-time-panel button {min-height:44px;}
+.wave-lab .wave-time-panel textarea {width:100%;font:14px ui-monospace,monospace;border:1px solid var(--wave-border);border-radius:8px;padding:10px;box-sizing:border-box;}
+.wave-lab #wt-response-chart {display:block;width:100%;max-width:720px;margin:12px auto;}
+.wave-lab #wt-response-chart text {font-size:13px;fill:#756183;}
+.wave-lab .wave-time-panel pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;background:#f6f2fb;border-radius:8px;padding:12px;font-size:12px;}
+.wave-lab .wave-time-panel progress {width:100%;margin-top:12px;}
+@media(max-width:620px){
+ .wave-lab .wave-time-panel .wave-grid {grid-template-columns:1fr;}
+ .wave-lab .wave-time-panel input,.wave-lab .wave-time-panel select,.wave-lab .wave-time-panel textarea {font-size:16px;}
+ .wave-lab .wave-time-panel .wave-actions {align-items:stretch;}
+ .wave-lab .wave-time-panel button {white-space:normal;}
+}
